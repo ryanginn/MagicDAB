@@ -64,7 +64,7 @@ function LogoImage({ v }: { v: LogoVariant }) {
   useEffect(() => {
     if (!url) requestLogo(v.id)
   }, [v.id, url])
-  return url ? <img src={url} alt="" style={{ maxWidth: Math.min(v.width || 128, 320), maxHeight: 240, imageRendering: v.width <= 64 ? 'pixelated' : 'auto' }} /> : <span className="hint">…</span>
+  return url ? <img src={url} alt="" style={{ maxWidth: `min(100%, ${Math.min(v.width || 128, 320)}px)`, maxHeight: 'min(100%, 240px)', imageRendering: v.width <= 64 ? 'pixelated' : 'auto' }} /> : <span className="hint">…</span>
 }
 
 /** The logo sizes of the SPI specification (ETSI TS 102 818). */

@@ -488,18 +488,47 @@ function SpiHealth({ issues }: { issues: SpiIssue[] }) {
     if (i.code === 'bodySize' && i.a && i.b && i.a === i.b * 8) s += t('spih_bits')
     return s
   }
+  // (the same finding on many objects, e.g. a dozen logos with an alpha channel:
+  // one line that opens, in the order of the worst first)
+  const groups: SpiIssue[][] = []
+  for (const i of issues) {
+    const g = groups.find((x) => x[0].code === i.code && x[0].level === i.level)
+    if (g) g.push(i)
+    else groups.push([i])
+  }
   return (
     <div className="spi-health">
       <div className="spi-group">
         {t('spih_title')}
         {!issues.length && <span className="spi-health-ok">, {t('spih_ok')}</span>}
       </div>
-      {issues.map((i, n) => (
-        <div key={n} className={'spi-issue l' + i.level} title={i.level === 2 ? t('spih_level2') : undefined}>
-          <span className="spi-issue-dot" />
-          <span>{line(i)}</span>
-        </div>
-      ))}
+      {groups.map((g, n) =>
+        g.length < 3 ? (
+          g.map((i, m) => <Issue key={`${n}.${m}`} i={i} text={line(i)} />)
+        ) : (
+          <details key={n} className="spi-issue-group">
+            <summary className={'spi-issue l' + g[0].level} title={g[0].level === 2 ? t('spih_level2') : undefined}>
+              <span className="spi-issue-dot" />
+              <span>
+                {line(g[0])} <span className="spi-issue-more">+{g.length - 1}</span>
+              </span>
+            </summary>
+            {g.slice(1).map((i, m) => (
+              <Issue key={m} i={i} text={line(i)} />
+            ))}
+          </details>
+        ),
+      )}
+    </div>
+  )
+}
+
+function Issue({ i, text }: { i: SpiIssue; text: string }) {
+  const t = useT()
+  return (
+    <div className={'spi-issue l' + i.level} title={i.level === 2 ? t('spih_level2') : undefined}>
+      <span className="spi-issue-dot" />
+      <span>{text}</span>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Languages } from 'lucide-react'
 import { androidApp, closePrefs, desktop, desktopServerMode, installApk, toHost } from '../desktop'
 import { ApkProgress, useApkBusy } from '../components/ApkProgress'
 import { useStore, save, isLocal } from '../store'

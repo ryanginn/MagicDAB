@@ -92,6 +92,7 @@ function NavRail() {
       className={'rail-item' + (view === v ? ' active' : '') + (opts.desk ? ' desk-only' : '') + (opts.mobile ? ' mobile-only' : '')}
       disabled={opts.disabled}
       onClick={() => go(v)}
+      title={label}
     >
       <span className="pill">{icon}</span>
       <span className="label">{label}</span>
@@ -116,7 +117,7 @@ function NavRail() {
       {item('scanner', <ScanSearch />, t('nav_scanner'), { desk: true })}
       {item('signal', <AudioWaveform />, t('nav_signal'), { desk: true })}
       {chatOn && (
-        <button className={'rail-item desk-only' + (chatOpen ? ' active' : '')} onClick={toggleChat}>
+        <button className={'rail-item desk-only' + (chatOpen ? ' active' : '')} onClick={toggleChat} title={t('nav_chat')}>
           <span className="pill">
             <MessagesSquare />
             {unread > 0 && <span className="rail-badge">{unread > 99 ? '99+' : unread}</span>}
@@ -130,6 +131,7 @@ function NavRail() {
         ref={moreBtn}
         className={'rail-item' + (moreViews.includes(view) ? ' active-mobile' : '') + (['log', 'about', 'stats'].includes(view) ? ' active' : '')}
         onClick={() => setMenu(!menu)}
+        title={t('nav_others')}
       >
         <span className="pill">
           <Ellipsis />

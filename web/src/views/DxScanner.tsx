@@ -46,6 +46,8 @@ export default function DxScanner() {
   const mapDiv = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
+  // (the transmitters already on the map: a new one outside the view moves it)
+  const shownKeys = useRef<Set<string>>(new Set())
   const rows = useMemo(() => [...results].reverse(), [results])
 
   useEffect(() => {
@@ -71,17 +73,28 @@ export default function DxScanner() {
     lg.clearLayers()
     const loc = hello?.location
     if (loc) L.circleMarker([loc.lat, loc.lon], { radius: 7, color: '#fff', fillColor: '#6d3fd8', fillOpacity: 1, weight: 3 }).addTo(lg)
+    if (!results.length) shownKeys.current.clear()
+    const pts: L.LatLngExpression[] = loc ? [[loc.lat, loc.lon]] : []
+    let outside = false
     const seen = new Set<string>()
     results.forEach((r, i) => {
       if (r.lat === null || r.lon === null) return
       const key = `${r.ueid}-${r.main}-${r.sub}`
       if (seen.has(key)) return
       seen.add(key)
+      pts.push([r.lat, r.lon])
+      if (!shownKeys.current.has(key)) {
+        shownKeys.current.add(key)
+        if (map.current && !map.current.getBounds().contains([r.lat, r.lon])) outside = true
+      }
       L.circleMarker([r.lat, r.lon], { radius: sel === i ? 9 : 6, color: '#fff', weight: 1.5, fillColor: levelColor(r.level), fillOpacity: 0.9 })
         .bindTooltip(esc(`${r.channel} ${r.label} ${r.main}-${r.sub} ${r.location ?? ''}`))
         .on('click', () => setSel(i))
         .addTo(lg)
     })
+    // (a transmitter heard outside the view, e.g. far away or without the
+    // receiver location, where the map starts over Poland: all of them shown)
+    if (outside && map.current && pts.length) map.current.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 9 })
   }, [results, sel, hello?.location])
 
   const csv = () =>

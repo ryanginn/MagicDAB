@@ -49,6 +49,8 @@ export default function AccessSettings() {
   const [hours, setHours] = useField('autoBanHours', access?.autoBanHours ?? 24)
   const [proxies, setProxies] = useField('trustLocalProxies', !!access?.trustLocalProxies)
   const [adminPw, setAdminPw] = useField<string | null>('adminPassword', null)
+  // (MAGICDAB_ADMIN_PASSWORD: a password set here lasts only until the next start)
+  const passwordFromEnv = useStore((st) => !!st.settings?.passwordFromEnv)
   const [ban, setBan] = useState({ address: '', reason: '', hours: 0 })
   if (!access) return null
   const bans: Ban[] = [...(access.bans ?? [])].sort((a, b) => b.since - a.since)
@@ -232,6 +234,7 @@ export default function AccessSettings() {
             onChange={(e) => setAdminPw(e.target.value || null)}
           />
         </Row>
+        {passwordFromEnv && <div className="hint warn">{t('setup_password_env')}</div>}
       </Card>
     </>
   )

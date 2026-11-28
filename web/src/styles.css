@@ -4258,6 +4258,33 @@ table.table {
   background: #d23b3b;
 }
 
+summary.spi-issue {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.spi-issue::-webkit-details-marker {
+  display: none;
+}
+
+.spi-issue-more {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--list-hover);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+details[open] > summary .spi-issue-more {
+  display: none;
+}
+
+.spi-issue-group > div.spi-issue {
+  padding-left: 22px;
+}
+
 .spi-group {
   font-size: 12px;
   font-weight: 800;
@@ -6365,4 +6392,58 @@ kbd + kbd {
   padding-top: 4px;
   font-weight: 500;
   color: var(--sig-mid, #f5a524);
+}
+
+/* a short window on a computer: the rail tightens before it scrolls, then
+   shows only the icons (the names stay as tooltips) */
+@media (min-width: 761px) and (max-height: 820px) {
+  .brand {
+    padding: 6px 4px 4px;
+  }
+  .brand span {
+    display: none;
+  }
+  .brand svg {
+    width: 24px;
+    height: 24px;
+  }
+  .rail-item {
+    gap: 2px;
+    padding: 3px 2px;
+    font-size: 10.5px;
+  }
+  .rail-item .pill {
+    height: 26px;
+  }
+}
+
+@media (min-width: 761px) and (max-height: 600px) {
+  .brand {
+    padding: 4px 4px 2px;
+  }
+  .brand svg {
+    width: 20px;
+    height: 20px;
+  }
+  .rail-item {
+    padding: 2px;
+  }
+  .rail-item .label {
+    display: none;
+  }
+  .rail-item .pill {
+    height: 28px;
+  }
+}
+
+/* a settings label with its icon (Language) */
+.label-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.label-icon svg {
+  flex: none;
+  color: var(--text-secondary);
 }
