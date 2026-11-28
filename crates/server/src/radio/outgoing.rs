@@ -150,6 +150,7 @@ impl Radio {
                 "total": s.channels.len(),
                 "channel": s.channels.get(s.index),
                 "found": s.found,
+                "stations": s.stations.len(),
                 "dx": s.dx.as_ref().map(|d| json!({"mode": d.mode, "cycle": d.cycle + 1, "cycles": d.cycles})),
                 // what keeps it on this channel, and for how long still (seconds)
                 "wait": self.dxrec_remaining().map(|t| json!({"reason": "dxRecording", "seconds": t}))

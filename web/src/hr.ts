@@ -1056,4 +1056,6 @@ export const hr = {
   antenna_tone_hint: "Ton koji raste sa SNR-om (oktava svakih 10 dB, nizak bez sinkronizacije): usmjerite antenu bez gledanja u zaslon.",
   ann_log_empty: "Još nema obavijesti. Bilježe se dok prijamnik ostaje na multipleksu (ne tijekom skeniranja), od pokretanja programa.",
   ann_log_on_air: "sada u eteru",
+  scan_channels_found: "kanali s DAB-om",
+  scan_stations: "postaje",
 }

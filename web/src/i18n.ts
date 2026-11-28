@@ -1076,6 +1076,8 @@ const en = {
   antenna_tone_hint: 'A tone that rises with the SNR (an octave every 10 dB, low without sync): point the antenna without looking at the screen.',
   ann_log_empty: 'No announcements yet. They are logged while the receiver stays on a multiplex (not during scans), since the program started.',
   ann_log_on_air: 'on air now',
+  scan_channels_found: 'channels with DAB',
+  scan_stations: 'stations',
 }
 
 type Key = keyof typeof en
@@ -2143,6 +2145,8 @@ const pl: Record<Key, string> = {
   antenna_tone_hint: 'Ton rośnie razem z SNR (oktawa co 10 dB, niski bez synchronizacji): ustawiasz antenę bez patrzenia w ekran.',
   ann_log_empty: 'Jeszcze nie było komunikatów. Zapisują się, gdy odbiornik stoi na multipleksie (nie podczas skanów), od uruchomienia programu.',
   ann_log_on_air: 'teraz w eterze',
+  scan_channels_found: 'kanały z DAB',
+  scan_stations: 'stacje',
 }
 
 const dicts = { en, pl, de, nl, fr, cs, sk, it, es, hr, nb, da, sv, bg }

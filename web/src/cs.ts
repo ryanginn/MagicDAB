@@ -1056,4 +1056,6 @@ export const cs = {
   antenna_tone_hint: "Tón, který stoupá se SNR (o oktávu každých 10 dB, hluboký bez synchronizace): anténu nasměrujete bez dívání na obrazovku.",
   ann_log_empty: "Zatím žádná hlášení. Zaznamenávají se, dokud přijímač zůstává na multiplexu (ne při skenech), od spuštění programu.",
   ann_log_on_air: "teď ve vysílání",
+  scan_channels_found: "kanály s DAB",
+  scan_stations: "stanice",
 }

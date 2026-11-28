@@ -96,6 +96,7 @@ impl Radio {
             phase: ScanPhase::Settle,
             since: Instant::now(),
             found: 0,
+            stations: HashSet::new(),
             silent,
             return_to,
             tii: Vec::new(),
@@ -261,6 +262,8 @@ impl Radio {
                         "snr": (self.signal.snr as f64 * 10.0).round() / 10.0, "tii": scan.tii.clone(),
                     }));
                     scan.found += 1;
+                    let ecc = ens.ecc.unwrap_or(0);
+                    scan.stations.extend(ens.services.values().filter(|s| s.is_audio()).map(|s| (s.ecc.unwrap_or(ecc), s.sid)));
                     next = true;
                     self.observe_changes();
                     // a multiplex never heard here: recorded first (radio/dxrec.rs) and
@@ -287,6 +290,8 @@ impl Radio {
                             ens.services.len()
                         );
                         scan.found += 1;
+                        let ecc = ens.ecc.unwrap_or(0);
+                        scan.stations.extend(ens.services.values().filter(|s| s.is_audio()).map(|s| (s.ecc.unwrap_or(ecc), s.sid)));
                     }
                     if let Some(eid) = ens.eid {
                         self.service_list.heard(&ch, eid, self.signal.snr, &scan.tii);

@@ -20,13 +20,15 @@ function useWaitLeft(scan: ScanState | null | undefined) {
   return until === null ? null : Math.max(0, Math.ceil((until - Date.now()) / 1000))
 }
 
-/** "Scanning 5B (2/38), found: 1", and why it stays: "5B: DX recording, 42 s left". */
+/** "Scanning 5B (2/38), channels with DAB: 1, stations: 12", and why it stays: "5B: DX recording, 42 s left".
+ *  (channels, not multiplexes: one multiplex on several channels counts on each) */
 export function ScanStatus({ scan }: { scan: ScanState }) {
   const t = useT()
   const left = useWaitLeft(scan)
   return (
     <span>
-      {t('scan_running')} {scan.channel} ({scan.index + 1}/{scan.total}), {t('found')}: {scan.found}
+      {t('scan_running')} {scan.channel} ({scan.index + 1}/{scan.total}), {t('scan_channels_found')}: {scan.found}
+      {scan.stations != null && `, ${t('scan_stations')}: ${scan.stations}`}
       {scan.wait && left !== null && (
         <span className="scan-wait">
           {' '}

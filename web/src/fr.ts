@@ -1057,4 +1057,6 @@ export const fr = {
   antenna_tone_hint: "Une tonalité qui monte avec le SNR (une octave tous les 10 dB, grave sans synchronisation) : orientez l'antenne sans regarder l'écran.",
   ann_log_empty: "Pas encore d'annonces. Elles sont journalisées tant que le récepteur reste sur un multiplex (pas pendant les balayages), depuis le démarrage du programme.",
   ann_log_on_air: "à l'antenne",
+  scan_channels_found: "canaux avec du DAB",
+  scan_stations: "stations",
 }

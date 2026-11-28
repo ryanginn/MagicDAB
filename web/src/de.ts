@@ -1056,4 +1056,6 @@ export const de = {
   antenna_tone_hint: "Ein Ton, der mit dem SNR steigt (eine Oktave je 10 dB, tief ohne Synchronisation): die Antenne ausrichten, ohne auf den Bildschirm zu schauen.",
   ann_log_empty: "Noch keine Durchsagen. Sie werden protokolliert, solange der Empfänger auf einem Multiplex bleibt (nicht während Scans), seit dem Programmstart.",
   ann_log_on_air: "jetzt auf Sendung",
+  scan_channels_found: "Kanäle mit DAB",
+  scan_stations: "Sender",
 } as const

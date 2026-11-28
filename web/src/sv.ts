@@ -1056,4 +1056,6 @@ export const sv = {
   antenna_tone_hint: "En ton som stiger med SNR (en oktav per 10 dB, låg utan synkronisering): rikta antennen utan att titta på skärmen.",
   ann_log_empty: "Inga meddelanden ännu. De loggas medan mottagaren stannar på en multiplex (inte under skanningar), sedan programmet startade.",
   ann_log_on_air: "sänds nu",
+  scan_channels_found: "kanaler med DAB",
+  scan_stations: "stationer",
 }

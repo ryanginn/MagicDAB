@@ -224,6 +224,9 @@ struct BandScan {
     phase: ScanPhase,
     since: Instant,
     found: usize,
+    /// The stations it found (ECC, SId of the radio stations): one on several
+    /// channels once.
+    stations: HashSet<(u8, u32)>,
     silent: bool,
     return_to: Option<(String, Option<ServiceKey>)>,
     tii: Vec<String>,

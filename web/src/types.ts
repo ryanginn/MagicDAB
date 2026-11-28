@@ -103,6 +103,8 @@ export interface ScanState {
   total: number
   channel: string | null
   found: number
+  /** stations found (one on several channels once) */
+  stations?: number
   dx: { mode: string; cycle: number; cycles: number } | null
   /** What keeps the scan on this channel, and for how long still (seconds when sent). */
   wait?: { reason: 'dxRecording' | 'newMux'; seconds: number } | null
