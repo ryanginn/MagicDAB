@@ -1070,6 +1070,8 @@ const en = {
   th_window: 'Application window',
   th_log: 'Log',
   stats_threads_rest: 'The other threads together',
+  set_cable_channels: 'Cable DAB channels (16A to 17D)',
+  set_cable_channels_hint: 'For cable networks above Band III',
   ann_log_empty: 'No announcements yet. They are logged while the receiver stays on a multiplex (not during scans), since the program started.',
   ann_log_on_air: 'on air now',
 }
@@ -2133,6 +2135,8 @@ const pl: Record<Key, string> = {
   th_window: 'Okno aplikacji',
   th_log: 'Log',
   stats_threads_rest: 'Pozostałe wątki razem',
+  set_cable_channels: 'Kablowe kanały DAB (16A do 17D)',
+  set_cable_channels_hint: 'Dla sieci kablowych powyżej pasma III',
   ann_log_empty: 'Jeszcze nie było komunikatów. Zapisują się, gdy odbiornik stoi na multipleksie (nie podczas skanów), od uruchomienia programu.',
   ann_log_on_air: 'teraz w eterze',
 }

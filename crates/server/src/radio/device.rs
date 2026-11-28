@@ -214,9 +214,13 @@ impl Radio {
 
     pub(super) fn tune(&mut self, channel: &str) -> bool {
         let Some(freq) = channel_frequency(channel) else { return false };
+        // (the cable channels only when the settings allow them)
+        if magicdab_dab::consts::is_cable(channel) && !self.settings.cable_channels {
+            return false;
+        }
         self.last_audio.clear();
         self.sync_lost_at = None;
-        let channel = BAND_III.iter().find(|(n, _)| n.eq_ignore_ascii_case(channel)).map(|(n, _)| n.to_string()).unwrap();
+        let Some(channel) = magicdab_dab::consts::canonical_channel(channel).map(str::to_string) else { return false };
         if self.fixed_channel.as_deref().is_some_and(|f| f != channel) {
             return false;
         }

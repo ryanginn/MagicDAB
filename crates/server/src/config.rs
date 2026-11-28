@@ -143,6 +143,9 @@ pub struct Settings {
     pub tii_mode: TiiMode,
     pub tii_log: bool,
     pub scan_channels: Vec<String>,
+    /// The cable channels (16A to 17D, consts::CABLE) too: tuned, scanned and
+    /// listed in the interface; never on the server map (not over the air).
+    pub cable_channels: bool,
     /// Maximum number of simultaneously decoded services (CPU protection).
     pub max_services: usize,
     /// Jitter buffer of ETI / EDI streams (ms; 0: none), as ODR-DabMod's

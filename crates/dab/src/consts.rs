@@ -81,12 +81,39 @@ pub const BAND_III: &[(&str, u32)] = &[
     ("13F", 239_200),
 ];
 
+/// DAB in cable networks above Band III (e.g. UPC in Switzerland): tuned and
+/// scanned only when the receiver's settings allow them.
+pub const CABLE: &[(&str, u32)] = &[
+    ("16A", 251_936),
+    ("16B", 253_648),
+    ("16C", 255_360),
+    ("16D", 257_072),
+    ("17A", 258_928),
+    ("17B", 260_640),
+    ("17C", 262_352),
+    ("17D", 264_064),
+];
+
+/// The channels of a receiver: Band III, with `cable` the cable ones too.
+pub fn channels(cable: bool) -> Vec<(&'static str, u32)> {
+    BAND_III.iter().chain(CABLE.iter().filter(|_| cable)).copied().collect()
+}
+
+/// A channel of Band III or of cable by any spelling ("10c"), as the band plan writes it.
+pub fn canonical_channel(name: &str) -> Option<&'static str> {
+    BAND_III.iter().chain(CABLE).find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|&(n, _)| n)
+}
+
+pub fn is_cable(name: &str) -> bool {
+    CABLE.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
+}
+
 pub fn channel_frequency(name: &str) -> Option<u32> {
-    BAND_III.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|&(_, f)| f)
+    BAND_III.iter().chain(CABLE).find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|&(_, f)| f)
 }
 
 pub fn channel_name(freq_khz: u32) -> Option<&'static str> {
-    BAND_III.iter().find(|&&(_, f)| f == freq_khz).map(|&(n, _)| n)
+    BAND_III.iter().chain(CABLE).find(|&&(_, f)| f == freq_khz).map(|&(n, _)| n)
 }
 
 /// FFT bin index of carrier `k` (-768..=768, k != 0).
@@ -210,6 +237,14 @@ mod tests {
             assert!(seen.insert(k));
         }
         assert_eq!(seen.len(), K);
+    }
+
+    #[test]
+    fn cable_channels_only_when_asked() {
+        assert_eq!((channels(false).len(), channels(true).len()), (BAND_III.len(), BAND_III.len() + 8));
+        assert_eq!((canonical_channel("16a"), canonical_channel(" 12c "), canonical_channel("18A")), (Some("16A"), Some("12C"), None));
+        assert_eq!((channel_frequency("17D"), channel_name(251_936)), (Some(264_064), Some("16A")));
+        assert!(is_cable("16b") && !is_cable("13F"));
     }
 
     #[test]

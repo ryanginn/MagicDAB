@@ -34,10 +34,26 @@ impl Radio {
         let mut channels: Vec<String> = if let Some(c) = channels_override.filter(|c| !c.is_empty()) {
             c
         } else if self.settings.scan_channels.is_empty() {
-            BAND_III.iter().map(|(n, _)| n.to_string()).collect()
+            magicdab_dab::consts::channels(self.settings.cable_channels).iter().map(|(n, _)| n.to_string()).collect()
         } else {
-            // (a list saved before 10N, 11N and 12N were dropped may still name them)
-            self.settings.scan_channels.iter().filter(|c| magicdab_dab::consts::channel_frequency(c).is_some()).cloned().collect()
+            // (a list saved before 10N, 11N and 12N were dropped may still name
+            // them; the cable channels go with their setting, also onto a saved list)
+            let cable = self.settings.cable_channels;
+            let mut list: Vec<String> = self
+                .settings
+                .scan_channels
+                .iter()
+                .filter(|c| magicdab_dab::consts::channel_frequency(c).is_some() && (cable || !magicdab_dab::consts::is_cable(c)))
+                .cloned()
+                .collect();
+            if cable {
+                for (n, _) in magicdab_dab::consts::CABLE {
+                    if !list.iter().any(|c| c.eq_ignore_ascii_case(n)) {
+                        list.push(n.to_string());
+                    }
+                }
+            }
+            list
         };
         if matches!(self.settings.device, DeviceConfig::None) {
             channels = self.mapped_channels();
@@ -106,7 +122,11 @@ impl Radio {
             let channels: Vec<Value> = scan
                 .report
                 .into_iter()
-                .filter(|c| c["channel"].as_str().is_some_and(|ch| crate::servermap::source(&self.settings, ch) == "air"))
+                .filter(|c| {
+                    c["channel"]
+                        .as_str()
+                        .is_some_and(|ch| crate::servermap::source(&self.settings, ch) == "air" && !magicdab_dab::consts::is_cable(ch))
+                })
                 .collect();
             if !channels.is_empty() {
                 self.server_map.send_scan(json!({"started": scan.started, "finished": now(), "channels": channels}));

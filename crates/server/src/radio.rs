@@ -22,7 +22,7 @@ use crate::txdb::{distance_azimuth, TxDb};
 use crate::view::{self, LongLabels};
 use crossbeam_channel::{Receiver, Sender};
 use magicdab_dab::audio::{AudioFormat, AudioStats};
-use magicdab_dab::consts::{channel_frequency, BAND_III, T_G};
+use magicdab_dab::consts::{channel_frequency, T_G};
 use magicdab_dab::dls::DynamicLabel;
 use magicdab_dab::ensemble::{DabTime, Ensemble};
 use magicdab_dab::receiver::{ReceiverHandle, RxCommand, RxEvent, ServiceKey, SignalInfo};

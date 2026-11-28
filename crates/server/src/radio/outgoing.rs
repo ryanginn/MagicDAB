@@ -218,7 +218,10 @@ impl Radio {
             "recordedChannels": self.recorded_channels(),
             "noTuner": matches!(self.settings.device, DeviceConfig::None),
             "location": self.settings.location,
-            "channels": BAND_III.iter().map(|(n, f)| json!({"name": n, "frequency": f})).collect::<Vec<_>>(),
+            "channels": magicdab_dab::consts::channels(self.settings.cable_channels)
+                .iter()
+                .map(|(n, f)| json!({"name": n, "frequency": f}))
+                .collect::<Vec<_>>(),
             "txdb": { "count": self.txdb.count, "updated": self.txdb.updated },
             "opusBitrate": self.settings.opus_bitrate,
             // a tuning password exists, this client gave it; the channels of the listeners (empty: all)

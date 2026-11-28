@@ -20,7 +20,7 @@ use crate::fmradio::FM_SID;
 use crate::hub::{binary, text, Out, BIN_ENCODED, BIN_IMAGE, BIN_SPECTRUM};
 use crate::view::{self, LongLabels};
 use crossbeam_channel::Receiver;
-use magicdab_dab::consts::{channel_frequency, BAND_III};
+use magicdab_dab::consts::{canonical_channel, channel_frequency};
 use magicdab_dab::dls::DynamicLabel;
 use magicdab_dab::ensemble::{DabTime, Ensemble};
 use magicdab_dab::receiver::{ReceiverHandle, RxCommand, RxEvent, ServiceKey, SignalInfo};
@@ -396,7 +396,7 @@ fn stop(slot: Slot) {
 
 /// The channel as the band plan writes it ("10c" -> "10C").
 fn band_channel(ch: &str) -> Option<String> {
-    BAND_III.iter().find(|(n, _)| n.eq_ignore_ascii_case(ch)).map(|(n, _)| n.to_string())
+    canonical_channel(ch).map(str::to_string)
 }
 
 fn select_json(key: ServiceKey, reason: &str) -> Out {

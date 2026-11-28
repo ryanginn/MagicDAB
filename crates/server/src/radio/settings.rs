@@ -111,6 +111,9 @@ impl Radio {
         if let Some(v) = s.get("noIndex").and_then(|v| v.as_bool()) {
             self.settings.no_index = v;
         }
+        if let Some(v) = s.get("cableChannels").and_then(|v| v.as_bool()) {
+            self.settings.cable_channels = v;
+        }
         if let Some(v) = s.get("chatEnabled").and_then(|v| v.as_bool()) {
             self.settings.chat_enabled = v;
         }

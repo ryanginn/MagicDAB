@@ -321,7 +321,7 @@ pub fn channel_allowed(allowed: &[String], channel: &str) -> bool {
 pub fn clean_channels<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in names {
-        if let Some((name, _)) = magicdab_dab::consts::BAND_III.iter().find(|(c, _)| c.eq_ignore_ascii_case(n.trim())) {
+        if let Some(name) = magicdab_dab::consts::canonical_channel(n) {
             if !out.iter().any(|x| x == name) {
                 out.push(name.to_string());
             }

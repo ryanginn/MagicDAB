@@ -1051,6 +1051,8 @@ export const fr = {
   th_window: "Fenêtre de l'application",
   th_log: "Journal",
   stats_threads_rest: "Les autres threads ensemble",
+  set_cable_channels: "Canaux DAB du câble (16A à 17D)",
+  set_cable_channels_hint: "Pour les réseaux câblés au-dessus de la bande III",
   ann_log_empty: "Pas encore d'annonces. Elles sont journalisées tant que le récepteur reste sur un multiplex (pas pendant les balayages), depuis le démarrage du programme.",
   ann_log_on_air: "à l'antenne",
 }

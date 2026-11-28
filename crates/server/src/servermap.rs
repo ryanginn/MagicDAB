@@ -272,7 +272,8 @@ pub struct Station {
 impl Snapshot {
     pub fn build(s: &Settings, p: &PublicInfo, list: &ServiceList, scanning: bool) -> Snapshot {
         // (during a scan the receiver hops through the band: see merge)
-        let now = p.channel.clone().filter(|_| !scanning).map(|channel| Now {
+        // (the cable channels are not over the air: never on the map)
+        let now = p.channel.clone().filter(|c| !scanning && !magicdab_dab::consts::is_cable(c)).map(|channel| Now {
             source: source(s, &channel),
             eid: p.eid,
             ensemble: p.ensemble.trim().to_string(),
@@ -280,7 +281,8 @@ impl Snapshot {
             snr: p.synced.then_some(p.snr),
             channel,
         });
-        let mut ens: Vec<&crate::servicelist::EnsembleEntry> = list.ensembles.iter().collect();
+        let mut ens: Vec<&crate::servicelist::EnsembleEntry> =
+            list.ensembles.iter().filter(|e| !magicdab_dab::consts::is_cable(&e.channel)).collect();
         if ens.len() > MAX_ENSEMBLES {
             // the ones received last
             ens.sort_by_key(|e| std::cmp::Reverse(e.last_seen));
@@ -1144,6 +1146,9 @@ impl ServerMap {
 
     /// A clip of a station, to the map (when listed).
     pub fn send_clip(&self, clip: Clip) {
+        if magicdab_dab::consts::is_cable(&clip.channel) {
+            return;
+        }
         self.queue(Upload::Clip(clip, 0));
     }
 
@@ -1151,7 +1156,8 @@ impl ServerMap {
     /// multiplex gets what the server noticed, at the time it did (also what
     /// happened before the map knew the multiplex).
     pub fn send_changes<'a>(&self, events: impl IntoIterator<Item = &'a ChangeEvent>) {
-        let events: Vec<Value> = events.into_iter().filter_map(change_event).collect();
+        let events: Vec<Value> =
+            events.into_iter().filter(|e| !magicdab_dab::consts::is_cable(&e.channel)).filter_map(change_event).collect();
         for part in events.chunks(100) {
             self.queue(Upload::Changes(json!({ "events": part }), 0));
         }

@@ -1050,6 +1050,8 @@ export const nl = {
   th_window: "Applicatievenster",
   th_log: "Log",
   stats_threads_rest: "De andere threads samen",
+  set_cable_channels: "DAB-kabelkanalen (16A tot 17D)",
+  set_cable_channels_hint: "Voor kabelnetten boven band III",
   ann_log_empty: "Nog geen omroepberichten. Ze worden gelogd zolang de ontvanger op een multiplex blijft (niet tijdens scans), sinds de start van het programma.",
   ann_log_on_air: "nu in de ether",
 }
