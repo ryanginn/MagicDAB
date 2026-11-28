@@ -1052,6 +1052,8 @@ export const de = {
   logo_off_spec_hint: "Dieses Logo hat {size}, die SPI-Spezifikation (ETSI TS 102 818) sieht 32×32, 112×32, 128×128, 320×240 und 600×600 vor. Es wird trotzdem angezeigt, wie es manche Empfänger tun.",
   set_cable_channels: "Kabel-DAB-Kanäle (16A bis 17D)",
   set_cable_channels_hint: "Für Kabelnetze oberhalb von Band III",
+  antenna_tone: "Antennenton",
+  antenna_tone_hint: "Ein Ton, der mit dem SNR steigt (eine Oktave je 10 dB, tief ohne Synchronisation): die Antenne ausrichten, ohne auf den Bildschirm zu schauen.",
   ann_log_empty: "Noch keine Durchsagen. Sie werden protokolliert, solange der Empfänger auf einem Multiplex bleibt (nicht während Scans), seit dem Programmstart.",
   ann_log_on_air: "jetzt auf Sendung",
 } as const

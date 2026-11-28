@@ -150,6 +150,46 @@ function receiverRows(t: (k: string) => string, state: RadioState | null): [stri
   return rows.filter(([, v]) => v !== null && v !== undefined && v !== '')
 }
 
+/**
+ * A tone for pointing the antenna without looking at the screen: 220 Hz at
+ * 0 dB SNR, an octave higher every 10 dB (1760 Hz at 30 dB), a low 110 Hz
+ * without synchronisation. Only in this browser, while the box is ticked.
+ */
+function useAntennaTone(on: boolean, synced: boolean, snr: number | null) {
+  const nodes = useRef<{ ctx: AudioContext; osc: OscillatorNode; gain: GainNode } | null>(null)
+  useEffect(() => {
+    if (!on) return
+    let ctx: AudioContext
+    try {
+      ctx = new AudioContext()
+    } catch {
+      return
+    }
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    gain.gain.value = 0.08
+    osc.connect(gain).connect(ctx.destination)
+    osc.start()
+    nodes.current = { ctx, osc, gain }
+    return () => {
+      nodes.current = null
+      try {
+        osc.stop()
+      } catch {
+        // (already stopped)
+      }
+      void ctx.close()
+    }
+  }, [on])
+  useEffect(() => {
+    const n = nodes.current
+    if (!n) return
+    const f = synced && snr != null ? 220 * Math.pow(2, Math.max(0, Math.min(30, snr)) / 10) : 110
+    n.osc.frequency.setTargetAtTime(f, n.ctx.currentTime, 0.08)
+  }, [on, synced, snr])
+}
+
 export default function SignalView() {
   const t = useT()
   const spectrum = useStore((s) => s.spectrum)
@@ -158,6 +198,8 @@ export default function SignalView() {
   const history = useStore((s) => s.snrHistory)
   const [showNull, setShowNull] = useState(true)
   const [showWaterfall, setShowWaterfall] = useState(false)
+  const [tone, setTone] = useState(false)
+  useAntennaTone(tone, !!signal?.synced, signal ? signal.snr : null)
   const avg = useRef<Float32Array | null>(null)
   const avgNull = useRef<Float32Array | null>(null)
   const water = useRef<Float32Array[]>([])
@@ -505,6 +547,9 @@ export default function SignalView() {
             </label>
             <label>
               <input type="checkbox" checked={showWaterfall} onChange={(e) => setShowWaterfall(e.target.checked)} /> {t('waterfall')}
+            </label>
+            <label title={t('antenna_tone_hint')}>
+              <input type="checkbox" checked={tone} onChange={(e) => setTone(e.target.checked)} /> {t('antenna_tone')}
             </label>
           </div>
         </div>

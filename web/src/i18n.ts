@@ -1072,6 +1072,8 @@ const en = {
   stats_threads_rest: 'The other threads together',
   set_cable_channels: 'Cable DAB channels (16A to 17D)',
   set_cable_channels_hint: 'For cable networks above Band III',
+  antenna_tone: 'Antenna tone',
+  antenna_tone_hint: 'A tone that rises with the SNR (an octave every 10 dB, low without sync): point the antenna without looking at the screen.',
   ann_log_empty: 'No announcements yet. They are logged while the receiver stays on a multiplex (not during scans), since the program started.',
   ann_log_on_air: 'on air now',
 }
@@ -2137,6 +2139,8 @@ const pl: Record<Key, string> = {
   stats_threads_rest: 'Pozostałe wątki razem',
   set_cable_channels: 'Kablowe kanały DAB (16A do 17D)',
   set_cable_channels_hint: 'Dla sieci kablowych powyżej pasma III',
+  antenna_tone: 'Dźwięk do ustawiania anteny',
+  antenna_tone_hint: 'Ton rośnie razem z SNR (oktawa co 10 dB, niski bez synchronizacji): ustawiasz antenę bez patrzenia w ekran.',
   ann_log_empty: 'Jeszcze nie było komunikatów. Zapisują się, gdy odbiornik stoi na multipleksie (nie podczas skanów), od uruchomienia programu.',
   ann_log_on_air: 'teraz w eterze',
 }

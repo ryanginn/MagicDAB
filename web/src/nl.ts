@@ -1052,6 +1052,8 @@ export const nl = {
   stats_threads_rest: "De andere threads samen",
   set_cable_channels: "DAB-kabelkanalen (16A tot 17D)",
   set_cable_channels_hint: "Voor kabelnetten boven band III",
+  antenna_tone: "Antennetoon",
+  antenna_tone_hint: "Een toon die meestijgt met de SNR (een octaaf per 10 dB, laag zonder synchronisatie): richt de antenne zonder naar het scherm te kijken.",
   ann_log_empty: "Nog geen omroepberichten. Ze worden gelogd zolang de ontvanger op een multiplex blijft (niet tijdens scans), sinds de start van het programma.",
   ann_log_on_air: "nu in de ether",
 }
