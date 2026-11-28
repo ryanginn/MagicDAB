@@ -100,6 +100,7 @@ impl Radio {
             silent,
             return_to,
             tii: Vec::new(),
+            tii_results: 0,
             dx,
             other_gain: false,
             started: now(),
@@ -236,7 +237,11 @@ impl Radio {
                     || (!self.signal.synced && elapsed > Duration::from_millis(4000))
                 {
                     other_gain = true;
-                } else if complete && elapsed > Duration::from_millis(3000) {
+                } else if complete
+                    && elapsed > Duration::from_millis(3000)
+                    // (over the air its TII too: the first result comes about 3 s after the tuning)
+                    && !(scan.tii_results == 0 && self.signal.input == "rf" && elapsed < Duration::from_millis(7000))
+                {
                     let ch = scan.channels[scan.index].clone();
                     if scan.other_gain {
                         if let Some(db) = self.device.status().gain_db {
@@ -317,6 +322,16 @@ impl Radio {
             next = true;
         }
         if next {
+            // a weak multiplex left without a complete line-up (no synchronisation
+            // for long, at another gain neither): its name and the stations that came
+            // through still go into the list
+            if self.scan.as_ref().is_some_and(|s| s.dx.is_none() && s.found_here.is_empty()) {
+                self.scan_keep_partial();
+            }
+            // the pages see the list grow during the scan, not only at its end
+            if self.scan.as_ref().is_some_and(|s| s.dx.is_none() && !s.found_here.is_empty()) {
+                self.hub.broadcast_all(text(&self.service_list_json()));
+            }
             // a band scan looked at the channel: what it did not find there
             // missed once more, and what is gone for a day leaves the list
             if let Some(s) = self.scan.as_ref().filter(|s| s.dx.is_none()) {
@@ -341,6 +356,7 @@ impl Radio {
             scan.index += 1;
             scan.other_gain = false;
             scan.tii.clear();
+            scan.tii_results = 0;
             if let Some(dx) = scan.dx.as_mut() {
                 dx.tii.clear();
                 dx.snr = 0.0;
@@ -368,6 +384,33 @@ impl Radio {
             self.tune(&ch);
             self.broadcast_state();
         }
+    }
+
+    /// The multiplex of the channel being left, when its name and at least one
+    /// station came through: into the list as an incomplete one, counted as found.
+    fn scan_keep_partial(&mut self) {
+        let ens = self.ensemble.clone();
+        let (Some(eid), Some(label)) = (ens.eid, ens.label.as_ref()) else { return };
+        if !ens.services.values().any(|s| s.is_audio() && s.label.is_some()) {
+            return;
+        }
+        let Some(scan) = self.scan.as_mut() else { return };
+        let ch = scan.channels[scan.index].clone();
+        let stable = self.dyn_labels.stable(&ens);
+        if !self.service_list.update(&ch, self.frequency, &stable, self.signal.snr)
+            && !self.service_list.ensembles.iter().any(|e| e.channel == ch && e.eid == eid)
+        {
+            return;
+        }
+        log::info!("scan: {} {} (weak, {} services)", ch, label.text.trim(), ens.services.len());
+        self.service_list.heard(&ch, eid, self.signal.snr, &scan.tii);
+        scan.found += 1;
+        let ecc = ens.ecc.unwrap_or(0);
+        scan.stations.extend(ens.services.values().filter(|s| s.is_audio()).map(|s| (s.ecc.unwrap_or(ecc), s.sid)));
+        scan.found_here.push(json!({
+            "eid": format!("{eid:04X}"), "ecc": format!("{ecc:02X}"), "label": label.text.trim(),
+            "snr": (self.signal.snr as f64 * 10.0).round() / 10.0, "tii": scan.tii.clone(),
+        }));
     }
 
     /// The TII codes heard on the channel being scanned.

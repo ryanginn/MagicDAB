@@ -230,6 +230,9 @@ struct BandScan {
     silent: bool,
     return_to: Option<(String, Option<ServiceKey>)>,
     tii: Vec<String>,
+    /// TII results (integration periods) on the channel scanned now: a
+    /// complete multiplex waits for the first one, so that its codes come along.
+    tii_results: u32,
     dx: Option<DxScan>,
     /// The channel is being tried a second time at another gain (a strong
     /// neighbour may overload the tuner at the usual one).

@@ -142,6 +142,7 @@ impl Radio {
                 let pm = json!({"type": "tiiPairs", "pairs": pairs.iter().map(|p| r1(*p)).collect::<Vec<_>>()});
                 self.hub.broadcast(text(&pm), |c| c.subs.tii_pairs && c.on_main());
                 if let Some(scan) = self.scan.as_mut() {
+                    scan.tii_results += 1;
                     for c in &self.tii_codes {
                         let code = format!("{}-{}", c.main, c.sub);
                         if !scan.tii.contains(&code) {
