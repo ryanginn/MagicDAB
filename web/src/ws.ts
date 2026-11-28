@@ -255,6 +255,9 @@ function handleText(m: any) {
     case 'changeLog':
       st.set({ changeLog: m.events ?? [] })
       break
+    case 'annLog':
+      st.set({ annLog: m.entries ?? [] })
+      break
     case 'change':
       st.set({ changeLog: [m.event, ...st.changeLog].slice(0, 500) })
       break

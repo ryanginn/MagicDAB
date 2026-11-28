@@ -840,3 +840,17 @@ export interface TrafficEvent {
   lengthAffected?: number | null
   text?: string | null
 }
+
+/** An announcement the main receiver saw switched on (FIG 0/19, the server's annlog.rs). */
+export interface AnnLogEntry {
+  start: number
+  /** null: on air now */
+  end: number | null
+  channel: string
+  eid: number
+  ensemble: string
+  cluster: number
+  types: string[]
+  subch: number
+  service: string | null
+}

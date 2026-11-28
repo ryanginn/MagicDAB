@@ -369,6 +369,8 @@ pub struct Radio {
     changes: ChangeTracker,
     /// The change log of the last 30 days went to the server map (once a run).
     changes_mapped: bool,
+    /// Announcements the main receiver saw (annlog.rs).
+    ann_log: crate::annlog::AnnLog,
     /// When SPI and the programme guide were last offered to the server map.
     spi_mapped_at: Option<Instant>,
     /// Last slide of every service per multiplex (one ensemble may carry the
@@ -620,6 +622,7 @@ impl Radio {
             recording: Vec::new(),
             changes,
             changes_mapped: false,
+            ann_log: Default::default(),
             // (the first look 5 min after the start)
             spi_mapped_at: Instant::now().checked_sub(Duration::from_secs(1500)),
             slide_cache,

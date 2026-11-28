@@ -2287,6 +2287,24 @@ table.table {
 }
 
 /* the traffic tab where the multiplex has no TPEG */
+.data-tabs .tab-live {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #d23b3b;
+  vertical-align: middle;
+}
+
+.ann-log tr.on-air td {
+  font-weight: 600;
+}
+
+.ann-log tr.on-air td:nth-child(2) {
+  color: #d23b3b;
+}
+
 .data-tabs .tab.off {
   opacity: 0.45;
 }

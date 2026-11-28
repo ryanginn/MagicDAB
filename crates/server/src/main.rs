@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, feature = "desktop"), windows_subsystem = "windows")]
 
 mod access;
+mod annlog;
 mod audio;
 mod background;
 mod changes;
