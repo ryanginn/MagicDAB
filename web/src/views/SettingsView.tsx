@@ -28,7 +28,7 @@ const TAB_OF: Record<string, Tab> = {
   device: 'receiver', ppm: 'receiver', lockChannel: 'receiver', lockService: 'receiver', channelMaps: 'receiver', etiDelayMs: 'receiver', listenerMultiplex: 'receiver', listenerMultiplexLimit: 'receiver', idleScan: 'receiver', maxServices: 'receiver', streams: 'receiver', backgroundPad: 'receiver', spi: 'receiver', opusBitrate: 'receiver',
   fmEnabled: 'fm', fmPort: 'fm', fmAudio: 'fm', fmAntennas: 'fm', linkingEnabled: 'fm', linkingMatchLevel: 'fm',
   tiiMode: 'tii', tiiLog: 'tii',
-  internet: 'internet', radioVis: 'internet', discordWebhook: 'internet', discordLang: 'internet', chatEnabled: 'internet', noIndex: 'internet', updateUrl: 'internet', updateAuto: 'internet',
+  internet: 'internet', radioVis: 'internet', discordWebhooks: 'internet', chatEnabled: 'internet', noIndex: 'internet', updateUrl: 'internet', updateAuto: 'internet',
   publicServer: 'access', tunerLocked: 'access', tunePassword: 'access', allowedChannels: 'access', blockTor: 'access', blockedAsns: 'access', autoBanHours: 'access', trustLocalProxies: 'access', adminPassword: 'access', idleCheck: 'access',
   tunnel: 'tunnel',
 }
@@ -48,10 +48,14 @@ rule('channelMaps', {
   ok: (v: { url: string }[]) => v.every((m) => validMap(m.url)),
   encode: (v: { channel: string; url: string }[]) => v.map((m) => ({ channel: m.channel, url: m.url.trim() })),
 })
-// (empty: the one saved stays; null: removed)
-rule('discordWebhook', {
-  ok: (v: string | null) => v === null || !v.trim() || /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\S+$/i.test(v.trim()),
-  encode: (v: string | null) => (v === null ? null : v.trim()),
+/** A Discord webhook as the interface has it: a saved one by its place in the server's list (`id`), its address unknown here. */
+type Webhook = { id?: number; url: string; lang: string }
+const discordWebhook = /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\S+$/i
+const MAX_WEBHOOKS = 4
+// (a saved one without an address stays; a new one left empty is not sent)
+rule('discordWebhooks', {
+  ok: (v: Webhook[]) => v.every((w) => !w.url.trim() || discordWebhook.test(w.url.trim())),
+  encode: (v: Webhook[]) => v.filter((w) => w.id !== undefined || w.url.trim()).map((w) => ({ id: w.id ?? null, url: w.url.trim(), lang: w.lang })),
 })
 rule('updateUrl', { ok: (v: string) => !v.trim() || /^https:\/\/\S+$/i.test(v.trim()), encode: (v: string) => v.trim() })
 rule('tunnel', { ok: (f: any) => !f.enabled || (!!f.host?.trim() && !!f.subdomain?.trim() && f.port > 0 && f.port < 65536) })
@@ -996,13 +1000,13 @@ function Internet() {
   const s = useStore((st) => st.settings?.settings)
   const [internet, setInternet] = useField('internet', s?.internet ?? true)
   const [vis, setVis] = useField('radioVis', s?.radioVis ?? true)
-  // the server never sends the webhook: only that there is one
-  const hasHook = !!s?.hasDiscordWebhook
-  const [hook, setHook, hookChanged] = useField<string | null>('discordWebhook', '')
-  // (not chosen yet: English where a webhook was set before the choice, else this page's language)
+  // the server never sends the webhooks' addresses: only their places and languages
+  // (none chosen: English, where a webhook was set before the choice)
+  const saved: Webhook[] = (s?.discordWebhooks ?? EMPTY).map((w: { id: number; lang?: string | null }) => ({ id: w.id, url: '', lang: w.lang ?? 'en' }))
+  const [hooks, setHooks, hooksChanged] = useField<Webhook[]>('discordWebhooks', saved)
+  const editHook = (i: number, w: Partial<Webhook>) => setHooks(hooks.map((x, j) => (j === i ? { ...x, ...w } : x)))
+  // (a new one: its messages in the language of this page)
   const lang = useStore((st) => st.lang)
-  const [hookLang, setHookLang, hookLangChanged] = useField<string | null>('discordLang', s?.discordLang ?? null)
-  const shownLang = hookLang ?? (hasHook ? 'en' : lang)
   const [chat, setChat] = useField('chatEnabled', s?.chatEnabled ?? true)
   const [noIndex, setNoIndex] = useField('noIndex', !!s?.noIndex)
   if (!s) return null
@@ -1017,49 +1021,51 @@ function Internet() {
         </Row>
       </Card>
       {!androidApp && (
-      <Card title={t('set_card_notify')}>
-        <Row
-          label={t('discord_webhook')}
-          hint={[t('set_discord_hint'), hook === null ? t('secret_removed') : hasHook ? t('secret_kept') : ''].filter(Boolean).join(' ')}
-          wide
-        >
-          <div className="set-inline">
-            <input
-              type="password"
-              autoComplete="new-password"
-              className={fieldOk('discordWebhook', hook) ? '' : 'invalid'}
-              placeholder={hasHook && hook !== null ? '••••••••' : 'https://discord.com/api/webhooks/…'}
-              value={hook ?? ''}
-              onChange={(e) => {
-                setHook(e.target.value)
-                // (a first webhook: its messages in the language shown here)
-                if (!hasHook && !s.discordLang && !hookLangChanged) setHookLang(lang)
-              }}
-            />
-            {hasHook && hook !== null && (
-              <button className="btn" onClick={() => setHook(null)}>
-                {t('remove')}
-              </button>
-            )}
-            <button
-              className="btn"
-              disabled={hookChanged || hookLangChanged || !hasHook}
-              title={hookChanged || hookLangChanged ? t('set_save_first') : undefined}
-              onClick={() => send({ type: 'testDiscord' })}
-            >
-              Test
-            </button>
-          </div>
-        </Row>
-        <Row label={t('discord_lang')}>
-          <select value={shownLang} onChange={(e) => setHookLang(e.target.value)}>
-            {LANGUAGES.map(([l, name]) => (
-              <option key={l} value={l}>
-                {name}
-              </option>
+      <Card title={t('set_card_notify')} note={t('set_discord_hint')}>
+        <div className="set-row wide">
+          <div className="maps">
+            {hooks.map((h, i) => (
+              <div key={h.id ?? 'new' + i} className="map-row hook-row">
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  aria-label={t('discord_webhook')}
+                  title={h.id !== undefined && !h.url ? t('secret_kept') : undefined}
+                  className={fieldOk('discordWebhooks', [h]) ? '' : 'invalid'}
+                  placeholder={h.id !== undefined ? '••••••••' : 'https://discord.com/api/webhooks/…'}
+                  value={h.url}
+                  onChange={(e) => editHook(i, { url: e.target.value })}
+                />
+                <select value={h.lang} aria-label={t('discord_lang')} onChange={(e) => editHook(i, { lang: e.target.value })}>
+                  {LANGUAGES.map(([l, name]) => (
+                    <option key={l} value={l}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn"
+                  disabled={hooksChanged || h.id === undefined}
+                  title={hooksChanged ? t('set_save_first') : undefined}
+                  onClick={() => send({ type: 'testDiscord', index: h.id })}
+                >
+                  Test
+                </button>
+                <button className="icon-btn" onClick={() => setHooks(hooks.filter((_, j) => j !== i))} aria-label={t('remove')} title={t('remove')}>
+                  ✕
+                </button>
+              </div>
             ))}
-          </select>
-        </Row>
+            {!hooks.length && <div className="hint">{t('set_no_webhooks')}</div>}
+            {hooks.length < MAX_WEBHOOKS && (
+              <div className="set-inline">
+                <button className="btn" onClick={() => setHooks([...hooks, { url: '', lang }])}>
+                  + {t('add_webhook')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </Card>
       )}
       {!androidApp && (

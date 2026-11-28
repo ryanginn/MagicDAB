@@ -219,15 +219,13 @@ impl Radio {
         if locks {
             self.apply_locks();
         }
-        // (the interface never has it: empty keeps it, null removes it)
-        match s.get("discordWebhook") {
-            Some(Value::Null) => self.settings.discord_webhook.clear(),
-            Some(Value::String(v)) if changes::webhook_ok(v.trim()) => self.settings.discord_webhook = v.trim().to_string(),
-            Some(Value::String(v)) if !v.trim().is_empty() => self.notice(client, "error", "webhook_invalid"),
-            _ => {}
-        }
-        if let Some(v) = s.get("discordLang").and_then(|v| v.as_str()).filter(|v| matches!(*v, "pl" | "en" | "de" | "nl" | "fr")) {
-            self.settings.discord_lang = Some(v.to_string());
+        // (the interface never has their addresses: changes::webhooks_from)
+        if let Some(Value::Array(list)) = s.get("discordWebhooks") {
+            let (hooks, invalid) = changes::webhooks_from(list, &self.settings.discord_webhooks);
+            self.settings.discord_webhooks = hooks;
+            if invalid {
+                self.notice(client, "error", "webhook_invalid");
+            }
         }
         if let Some(v) = s.get("tunnel") {
             if let Ok(mut t) = serde_json::from_value::<crate::tunnel::TunnelConfig>(v.clone()) {

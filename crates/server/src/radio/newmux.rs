@@ -5,7 +5,7 @@
 //! clients and into the change log.
 
 use super::*;
-use crate::changes::{ChangeEvent, DiscordMsg, Report, ReportTx};
+use crate::changes::{ChangeEvent, DiscordMsgs, Report, ReportTx};
 
 /// How long a new multiplex is listened to for its report.
 const WINDOW: Duration = Duration::from_secs(60);
@@ -32,12 +32,13 @@ pub struct Probe {
     /// TII code -> sum of its levels, seconds it was there, sum and count of its own SNR.
     tii: HashMap<(u8, u8), (f32, u32, f32, u32)>,
     recording: Option<String>,
-    discord: DiscordMsg,
+    /// Its messages, one per webhook.
+    discord: DiscordMsgs,
 }
 
 impl Radio {
     /// From observe_changes: a new multiplex is listened to for its report.
-    pub(super) fn newmux_start(&mut self, ev: &ChangeEvent, discord: DiscordMsg) {
+    pub(super) fn newmux_start(&mut self, ev: &ChangeEvent, discord: DiscordMsgs) {
         let Some(eid) = self.ensemble.eid else { return };
         // (another one before: its report goes with what it has)
         self.newmux_finish("retuned");
@@ -172,6 +173,6 @@ impl Radio {
         self.server_map.send_changes([&ev]);
         // (the address on the map, else of the tunnel: for the link to the recording)
         let base = crate::servermap::Target::from_settings(&self.settings).url;
-        changes::discord_report(&changes::Hook::of(&self.settings), base.as_deref(), &ev, p.discord);
+        changes::discord_report_all(&changes::Hook::all(&self.settings), base.as_deref(), &ev, &p.discord);
     }
 }

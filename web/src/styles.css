@@ -5917,6 +5917,26 @@ kbd + kbd {
   flex: 1;
 }
 
+/* Discord webhooks: the address takes the room, the language its name;
+   on a phone the address on a line of its own */
+.set-card .hook-row input[type='password'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-card .hook-row select {
+  width: auto;
+}
+
+@media (max-width: 760px) {
+  .set-card .hook-row {
+    flex-wrap: wrap;
+  }
+  .set-card .hook-row input[type='password'] {
+    flex-basis: 100%;
+  }
+}
+
 .set-card .chan-chips {
   display: flex;
   flex-wrap: wrap;

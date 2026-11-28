@@ -1081,6 +1081,41 @@ pub const FR: Words = Words {
     recording: "enregistrement",
 };
 
+/// The languages of the messages (Words::of).
+pub const LANGS: [&str; 5] = ["pl", "en", "de", "nl", "fr"];
+
+/// Webhooks at most: one's own channel, a shared one and a few more.
+pub const MAX_WEBHOOKS: usize = 4;
+
+/// The webhooks as the interface sends them: it never has their addresses,
+/// so one it keeps comes with its `id` (its place in the list it was sent)
+/// and no `url`; a new one has its `url`. True with the list: an address
+/// that is no webhook (left out, or the saved one kept).
+pub fn webhooks_from(list: &[serde_json::Value], saved: &[crate::config::Webhook]) -> (Vec<crate::config::Webhook>, bool) {
+    let mut out: Vec<crate::config::Webhook> = Vec::new();
+    let mut invalid = false;
+    for w in list.iter().take(MAX_WEBHOOKS) {
+        let url = w["url"].as_str().map(str::trim).unwrap_or("");
+        let kept = w["id"].as_u64().and_then(|i| saved.get(i as usize)).map(|k| k.url.clone());
+        let url = if webhook_ok(url) {
+            url.to_string()
+        } else {
+            invalid |= !url.is_empty();
+            match kept {
+                Some(k) => k,
+                None => continue,
+            }
+        };
+        // (one channel twice: its messages once)
+        if out.iter().any(|x| x.url == url) {
+            continue;
+        }
+        let lang = w["lang"].as_str().filter(|l| LANGS.contains(l)).map(String::from);
+        out.push(crate::config::Webhook { url, lang });
+    }
+    (out, invalid)
+}
+
 impl Words {
     /// By the language code of the settings; English when none is chosen.
     pub fn of(lang: Option<&str>) -> &'static Words {
@@ -1106,8 +1141,9 @@ pub struct Hook<'a> {
 }
 
 impl<'a> Hook<'a> {
-    pub fn of(s: &'a crate::config::Settings) -> Hook<'a> {
-        Hook { url: &s.discord_webhook, station: &s.station_name, words: Words::of(s.discord_lang.as_deref()) }
+    /// Every webhook of the settings.
+    pub fn all(s: &'a crate::config::Settings) -> Vec<Hook<'a>> {
+        s.discord_webhooks.iter().map(|w| Hook { url: &w.url, station: &s.station_name, words: Words::of(w.lang.as_deref()) }).collect()
     }
 }
 
@@ -1213,6 +1249,24 @@ impl Posted {
 }
 
 pub type DiscordMsg = std::sync::Arc<parking_lot::Mutex<Posted>>;
+
+/// The messages of one event, by the address of their webhook (post_discord_all).
+pub type DiscordMsgs = Vec<(String, DiscordMsg)>;
+
+/// An event to every webhook (post_discord).
+pub fn post_discord_all(hooks: &[Hook], base: Option<&str>, ev: &ChangeEvent) -> DiscordMsgs {
+    hooks.iter().map(|h| (h.url.to_string(), post_discord(h, base, ev))).collect()
+}
+
+/// The report of a new multiplex to every webhook (discord_report): into
+/// the message posted to it, as one of its own to a webhook added since.
+pub fn discord_report_all(hooks: &[Hook], base: Option<&str>, ev: &ChangeEvent, posted: &DiscordMsgs) {
+    for h in hooks {
+        let msg = posted.iter().find(|(url, _)| url == h.url).map(|(_, m)| m.clone());
+        let msg = msg.unwrap_or_else(|| DiscordMsg::new(parking_lot::Mutex::new(Posted { done: true, ..Default::default() })));
+        discord_report(h, base, ev, msg);
+    }
+}
 
 fn discord_header(station: &str, ev: &ChangeEvent) -> String {
     format!("**{}, {}**, {} ({})", md(station), ev.channel, md(ev.ensemble.trim()), ev.eid)
@@ -1838,6 +1892,34 @@ mod tests {
         let ev = event("8C", vec![change("siDescription", Some("4A91"), "Radio A", Some("x"), Some(&"a".repeat(300)))]);
         assert!(discord_lines(&ev, &PL)[0].ends_with("…”"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn webhooks_kept_by_their_place_new_ones_by_their_address() {
+        use crate::config::Webhook;
+        use serde_json::json;
+        let a = "https://discord.com/api/webhooks/1/a";
+        let b = "https://discord.com/api/webhooks/2/b";
+        let saved = vec![Webhook { url: a.into(), lang: None }, Webhook { url: b.into(), lang: Some("pl".into()) }];
+        // the first removed, the second kept in another language, a new one
+        let (list, invalid) = webhooks_from(
+            &[json!({"id": 1, "url": "", "lang": "nl"}), json!({"url": "https://discord.com/api/webhooks/3/c ", "lang": "xx"})],
+            &saved,
+        );
+        assert!(!invalid);
+        assert_eq!(
+            list,
+            vec![
+                Webhook { url: b.into(), lang: Some("nl".into()) },
+                Webhook { url: "https://discord.com/api/webhooks/3/c".into(), lang: None }
+            ]
+        );
+        // no webhook: the saved one stays, a new one is left out; the same channel once; at most MAX_WEBHOOKS
+        let (list, invalid) =
+            webhooks_from(&[json!({"id": 0, "url": "http://x.example"}), json!({"url": "https://x.example"}), json!({"url": a})], &saved);
+        assert_eq!((list.len(), invalid), (1, true));
+        let many: Vec<_> = (0..9).map(|i| json!({"url": format!("https://discord.com/api/webhooks/{i}/x")})).collect();
+        assert_eq!(webhooks_from(&many, &[]).0.len(), MAX_WEBHOOKS);
     }
 
     #[test]

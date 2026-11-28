@@ -251,15 +251,21 @@ impl Radio {
             if let Some(m) = o.get_mut("serverMap").and_then(|m| m.as_object_mut()) {
                 m.remove("entry");
             }
-            // the tunnel's token and the Discord webhook too (who has its
-            // address posts to the channel): the interface learns only that
-            // there is one
+            // the tunnel's token and the Discord webhooks too (who has the
+            // address of one posts to its channel): the interface learns only
+            // that there is one, and its place in the list to keep it
             if let Some(t) = o.get_mut("tunnel").and_then(|t| t.as_object_mut()) {
                 let set = t.insert("token".into(), json!("")).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
                 t.insert("hasToken".into(), json!(set));
             }
-            let hook = o.insert("discordWebhook".into(), json!("")).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
-            o.insert("hasDiscordWebhook".into(), json!(hook));
+            if let Some(hooks) = o.get_mut("discordWebhooks").and_then(|h| h.as_array_mut()) {
+                for (i, h) in hooks.iter_mut().enumerate() {
+                    if let Some(h) = h.as_object_mut() {
+                        h.insert("url".into(), json!(""));
+                        h.insert("id".into(), json!(i));
+                    }
+                }
+            }
         }
         json!({
             "type": "settings",

@@ -164,10 +164,15 @@ pub struct Settings {
     /// settings file without it has a wide filter narrowed once (Store::load).
     #[serde(default)]
     pub filter_narrow_default: bool,
-    /// Discord webhook URL for ensemble change notifications.
+    /// Discord webhooks for ensemble change notifications, each with the
+    /// language of its messages (e.g. one's own channel and one shared with
+    /// others; at most changes::MAX_WEBHOOKS).
+    pub discord_webhooks: Vec<Webhook>,
+    /// The one webhook of a version before 0.3.56 and its language: the
+    /// first of discord_webhooks (Store::load), never written again.
+    #[serde(skip_serializing)]
     pub discord_webhook: String,
-    /// Language of those notifications ("pl", "en", "de", "nl", "fr"); none:
-    /// English (the interface sets its own with a new webhook).
+    #[serde(skip_serializing)]
     pub discord_lang: Option<String>,
     /// Channels fed by ETI / EDI streams instead of the tuner.
     pub channel_maps: Vec<ChannelMap>,
@@ -320,6 +325,17 @@ impl Default for FmConfig {
     }
 }
 
+/// A Discord webhook of the change notifications (changes.rs).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Webhook {
+    /// https://discord.com/api/webhooks/... (changes::webhook_ok)
+    pub url: String,
+    /// The language of its messages (changes::LANGS: "pl", "en", "de"…); none:
+    /// English (the interface sets its own with a new webhook).
+    pub lang: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelMap {
@@ -369,6 +385,7 @@ impl Default for Settings {
             background_pad: true,
             background_pad_checked: false,
             filter_narrow_default: true,
+            discord_webhooks: Vec::new(),
             discord_webhook: String::new(),
             discord_lang: None,
             channel_maps: Vec::new(),
@@ -658,6 +675,7 @@ impl Store {
                 serde_json::from_str(&s)
                     .map(Self::fm_off_once)
                     .map(Self::filter_narrow_once)
+                    .map(Self::webhook_into_list)
                     .map(|settings| Self::proxies_as_before(settings, &s))
                     .map(|settings| Self::background_pad_once(settings, too_slow_for_every_station))
                     .unwrap_or_else(|e| {
@@ -702,6 +720,17 @@ impl Store {
                 }
             }
             s.filter_narrow_default = true;
+        }
+        s
+    }
+
+    /// The one Discord webhook of a version before 0.3.56: the first of the
+    /// list, in its language.
+    fn webhook_into_list(mut s: Settings) -> Settings {
+        let url = std::mem::take(&mut s.discord_webhook);
+        let lang = s.discord_lang.take();
+        if !url.is_empty() && !s.discord_webhooks.iter().any(|w| w.url == url) {
+            s.discord_webhooks.insert(0, Webhook { url, lang });
         }
         s
     }
@@ -930,6 +959,23 @@ mod tests {
         assert_eq!(mode(), 0o600);
         store.save(&Settings::default());
         assert_eq!(mode(), 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_one_webhook_of_an_older_version_is_the_first_of_the_list() {
+        let dir = std::env::temp_dir().join(format!("magicdab-webhook-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::new(&dir);
+        std::fs::write(dir.join("settings.json"), r#"{"discordWebhook": "https://discord.com/api/webhooks/1/a", "discordLang": "pl"}"#)
+            .unwrap();
+        let s = store.load();
+        assert_eq!(s.discord_webhooks, vec![Webhook { url: "https://discord.com/api/webhooks/1/a".into(), lang: Some("pl".into()) }]);
+        // (written as a list only: loaded again, still one)
+        store.save(&s);
+        let text = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(!text.contains("discordWebhook\""));
+        assert_eq!(store.load().discord_webhooks.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

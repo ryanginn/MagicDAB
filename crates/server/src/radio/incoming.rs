@@ -487,7 +487,7 @@ impl Radio {
                             .filter(|(k, v)| before.get(k.as_str()) != Some(*v))
                             .map(|(k, v)| match k.as_str() {
                                 // (secrets; the access rules log their own lines)
-                                "adminPasswordHash" | "discordWebhook" | "tunnel" | "access" | "serverMap" => k.clone(),
+                                "adminPasswordHash" | "discordWebhooks" | "tunnel" | "access" | "serverMap" => k.clone(),
                                 _ => format!("{k}={}", v.to_string().chars().take(80).collect::<String>()),
                             })
                             .collect()
@@ -737,12 +737,21 @@ impl Radio {
                         report: None,
                         recording: None,
                     };
-                    let posted = changes::post_discord(&changes::Hook::of(&self.settings), None, &ev);
+                    // (one webhook by its place in the list, else every one)
+                    let index = msg["index"].as_u64().map(|i| i as usize);
+                    let posted: Vec<changes::DiscordMsg> = changes::Hook::all(&self.settings)
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| index.is_none() || index == Some(*i))
+                        .map(|(_, h)| changes::post_discord(h, None, &ev))
+                        .collect();
                     // (the admin learns whether it went: Discord answers in a second or so)
                     let hub = self.hub.clone();
                     std::thread::spawn(move || {
                         for _ in 0..60 {
-                            if let Some(ok) = posted.lock().outcome() {
+                            let outcomes: Option<Vec<bool>> = posted.iter().map(|p| p.lock().outcome()).collect();
+                            if let Some(outcomes) = outcomes {
+                                let ok = !outcomes.is_empty() && outcomes.iter().all(|ok| *ok);
                                 let message = if ok { "discord_test_sent" } else { "discord_test_failed" };
                                 hub.send(
                                     client,
