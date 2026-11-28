@@ -677,6 +677,9 @@ function Receiver() {
         <Row label={t('ppm')} hint={t('set_ppm_hint')}>
           <input type="number" className="num" min={-200} max={200} value={ppm} onChange={(e) => setPpm(parseInt(e.target.value) || 0)} />
         </Row>
+        <Row label={t('set_cable_channels')} hint={t('set_cable_channels_hint')}>
+          <Toggle checked={!!cable} onChange={setCable} />
+        </Row>
       </Card>
       <Gain />
       {!androidApp && <ChannelMaps />}

@@ -248,6 +248,8 @@ export interface Store {
   /** TPEG traffic messages by key (while the traffic view is open). */
   tpeg: Record<string, TrafficEvent>
   changeLog: ChangeEvent[]
+  /** Announcements the main receiver saw (annLog) */
+  annLog: AnnLogEntry[]
   epgIndex: Record<string, number>
   epg: Record<number, { start: number; duration: number; name: string; description: string | null; genres: string[] }[]>
   recording: { format: 'aac' | 'opus'; started: number; bytes: number; label: string } | null
@@ -372,6 +374,7 @@ export const useStore = create<Store>((set, get) => ({
   journalineOpen: null,
   tpeg: {},
   changeLog: [],
+  annLog: [],
   epgIndex: {},
   epg: {},
   audioEnabled: false,

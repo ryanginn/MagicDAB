@@ -152,6 +152,16 @@ impl Radio {
                             *e = e.max(c.level_db);
                         }
                     }
+                } else if self.signal.synced {
+                    // tuned by hand: the codes join the multiplex's entry of the
+                    // station list, which the server map gets (scans: scan.rs)
+                    if let (Some(ch), Some(eid)) = (self.channel.clone(), self.ensemble.eid) {
+                        let codes: Vec<String> = self.tii_codes.iter().map(|c| format!("{}-{}", c.main, c.sub)).collect();
+                        if self.service_list.heard(&ch, eid, self.signal.snr, &codes) {
+                            self.service_list.save(&self.data_dir);
+                            self.hub.broadcast_all(text(&self.service_list_json()));
+                        }
+                    }
                 }
                 self.log_tii();
             }

@@ -140,6 +140,8 @@ pub struct EnsembleEntry {
 /// at least this many times meanwhile, leaves the list (a tropo opening is
 /// over); the next scan that hears it brings it back.
 pub const GONE_AFTER: i64 = 24 * 3600;
+/// TII codes an entry keeps (the ones heard last).
+const TII_KEPT: usize = 16;
 pub const GONE_MISSES: u32 = 10;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -168,6 +170,28 @@ impl ServiceList {
 
     /// Insert or replace the entry of an ensemble received on `channel`.
     /// Returns true when the list changed.
+    /// The receiver hears `eid` on `channel` now: the entry's time and signal
+    /// are refreshed (also while nothing else in it changes) and the TII codes
+    /// decoded join its own (the oldest go beyond TII_KEPT). True when a code
+    /// is new: worth saving and sending.
+    pub fn heard(&mut self, channel: &str, eid: u16, snr: f32, tii: &[String]) -> bool {
+        let Some(e) = self.ensembles.iter_mut().find(|e| e.channel == channel && e.eid == eid) else { return false };
+        e.last_seen = now();
+        e.snr = snr;
+        let mut added = false;
+        for code in tii {
+            if !e.tii.contains(code) {
+                e.tii.push(code.clone());
+                added = true;
+            }
+        }
+        if e.tii.len() > TII_KEPT {
+            let extra = e.tii.len() - TII_KEPT;
+            e.tii.drain(..extra);
+        }
+        added
+    }
+
     pub fn update(&mut self, channel: &str, frequency: u32, ens: &Ensemble, snr: f32) -> bool {
         let Some(eid) = ens.eid else { return false };
         let label = ens.label.as_ref().map(|l| l.text.clone()).unwrap_or_default();
@@ -468,6 +492,26 @@ mod tests {
             Service { sid: 0xE1C0_0001, is_data: true, label, components: vec![component(3, 9, &[7], Some(1))], ..Default::default() },
         );
         e
+    }
+
+    #[test]
+    fn tii_heard_while_tuned_joins_the_entry() {
+        let mut l = ServiceList::default();
+        // (the entry is written before the TII is decoded: no codes yet)
+        assert!(l.update("11B", 218640, &mux(), 20.0));
+        let code = |c: &str| vec![c.to_string()];
+        assert!(!l.heard("11B", 0x9999, 10.0, &code("1-1")), "not in the list");
+        assert!(l.heard("11B", mux().eid.unwrap(), 18.5, &code("7-1")));
+        assert!(!l.heard("11B", mux().eid.unwrap(), 19.0, &code("7-1")), "known code");
+        // a pass that hears no code keeps them; another update of the entry too
+        assert!(!l.heard("11B", mux().eid.unwrap(), 19.0, &[]));
+        l.update("11B", 218640, &mux(), 20.0);
+        let e = &l.ensembles[0];
+        assert_eq!((e.tii.clone(), e.snr), (code("7-1"), 20.0));
+        // at most TII_KEPT, the oldest go
+        let many: Vec<String> = (1..=20).map(|i| format!("1-{i}")).collect();
+        assert!(l.heard("11B", mux().eid.unwrap(), 19.0, &many));
+        assert_eq!((l.ensembles[0].tii.len(), l.ensembles[0].tii[0].as_str()), (TII_KEPT, "1-5"));
     }
 
     #[test]

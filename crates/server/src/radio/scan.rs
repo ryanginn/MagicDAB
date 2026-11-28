@@ -231,8 +231,9 @@ impl Radio {
                             ens.services.len()
                         );
                     }
-                    if let Some(e) = self.service_list.ensembles.iter_mut().find(|e| e.channel == ch && Some(e.eid) == ens.eid) {
-                        e.tii = scan.tii.clone();
+                    // (joined to the codes heard before: a pass that caught none keeps them)
+                    if let Some(eid) = ens.eid {
+                        self.service_list.heard(&ch, eid, self.signal.snr, &scan.tii);
                     }
                     scan.found_here.push(json!({
                         "eid": format!("{:04X}", ens.eid.unwrap_or(0)), "ecc": format!("{:02X}", ens.ecc.unwrap_or(0)),
@@ -266,6 +267,9 @@ impl Radio {
                             ens.services.len()
                         );
                         scan.found += 1;
+                    }
+                    if let Some(eid) = ens.eid {
+                        self.service_list.heard(&ch, eid, self.signal.snr, &scan.tii);
                     }
                     if let (Some(eid), Some(label)) = (ens.eid, ens.label.as_ref()) {
                         scan.found_here.push(json!({

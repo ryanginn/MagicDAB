@@ -1252,6 +1252,13 @@ impl Radio {
         }
         // the public server map: what it is told, the entry it issued
         if self.server_map.snapshot_due() {
+            // (the multiplex heard now: a fresh time and signal for the map, also
+            // while nothing in it changes)
+            if self.scan.is_none() && self.signal.synced {
+                if let (Some(ch), Some(eid)) = (self.channel.clone(), self.ensemble.eid) {
+                    self.service_list.heard(&ch, eid, self.signal.snr, &[]);
+                }
+            }
             let s = crate::servermap::Snapshot::build(&self.settings, &self.public.read(), &self.service_list, self.scan.is_some());
             // SPI (names, logos) and the programme guide of the stations heard, looked
             // at every 30 min (the first time 5 min after the start): only a change goes
