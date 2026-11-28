@@ -1193,6 +1193,11 @@ impl Radio {
             self.hub.broadcast_all(text(&v));
         }
         self.step_linking();
+        // (not while scanning: a scan only passes by)
+        let seen = if self.scan.is_some() { None } else { Some(&*self.ensemble) };
+        if self.ann_log.observe(self.channel.as_deref(), seen, now()) {
+            self.hub.broadcast_all(text(&self.ann_log.json()));
+        }
         let due = self.update_checked.is_none_or(|t| t.elapsed() > Duration::from_secs(12 * 3600));
         if due && !crate::update::url(&self.settings.update_url).is_empty() && !self.update_busy && !crate::update::in_container() {
             self.check_update();

@@ -2,6 +2,15 @@ import { useStore, type Lang } from './store'
 import { de } from './de'
 import { nl } from './nl'
 import { fr } from './fr'
+import { cs } from './cs'
+import { sk } from './sk'
+import { it } from './it'
+import { es } from './es'
+import { hr } from './hr'
+import { nb } from './nb'
+import { da } from './da'
+import { sv } from './sv'
+import { bg } from './bg'
 
 const en = {
   nav_service: 'Listen',
@@ -2124,15 +2133,24 @@ const pl: Record<Key, string> = {
   stats_threads_rest: 'Pozostałe wątki razem',
 }
 
-const dicts = { en, pl, de, nl, fr }
+const dicts = { en, pl, de, nl, fr, cs, sk, it, es, hr, nb, da, sv, bg }
 
 /** The languages of the interface, by their own names (the choices in Settings and the setup). */
 export const LANGUAGES: [Lang, string][] = [
+  ['cs', 'Čeština'],
+  ['da', 'Dansk'],
   ['de', 'Deutsch'],
   ['en', 'English'],
+  ['es', 'Español'],
   ['fr', 'Français'],
+  ['hr', 'Hrvatski'],
+  ['it', 'Italiano'],
   ['nl', 'Nederlands'],
+  ['nb', 'Norsk bokmål'],
   ['pl', 'Polski'],
+  ['sk', 'Slovenčina'],
+  ['sv', 'Svenska'],
+  ['bg', 'Български'],
 ]
 
 export function useT() {
@@ -2152,6 +2170,15 @@ const weekdays = {
   de: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
   nl: ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'],
   fr: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+  cs: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'],
+  sk: ['nedeľa', 'pondelok', 'utorok', 'streda', 'štvrtok', 'piatok', 'sobota'],
+  it: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'],
+  es: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'],
+  hr: ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'],
+  nb: ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'],
+  da: ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'],
+  sv: ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'],
+  bg: ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота'],
 }
 
 export function weekday(lang: Lang, d: number) {

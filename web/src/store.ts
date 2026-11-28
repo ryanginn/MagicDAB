@@ -39,7 +39,7 @@ export interface ChatState {
   unread: number
 }
 export type Theme = 'auto' | 'light' | 'dark'
-export type Lang = 'pl' | 'en' | 'de' | 'nl' | 'fr'
+export type Lang = 'pl' | 'en' | 'de' | 'nl' | 'fr' | 'cs' | 'sk' | 'it' | 'es' | 'hr' | 'nb' | 'da' | 'sv' | 'bg'
 
 export interface SlideProgress {
   bytes: number
@@ -151,7 +151,10 @@ export function isLocal() {
 }
 
 const browserLang = (navigator.language || 'en').toLowerCase()
-const defaultLang: Lang = (['pl', 'de', 'nl', 'fr'] as Lang[]).find((l) => browserLang.startsWith(l)) ?? 'en'
+// (Norwegian browsers say nb, no or nn: all of them get Bokmål)
+const defaultLang: Lang =
+  (['pl', 'de', 'nl', 'fr', 'cs', 'sk', 'it', 'es', 'hr', 'nb', 'da', 'sv', 'bg'] as Lang[]).find((l) => browserLang.startsWith(l)) ??
+  (/^n[on]\b/.test(browserLang) ? 'nb' : 'en')
 
 /** Listing on the public server map (admins). */
 export interface ServerMapStatus {

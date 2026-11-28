@@ -377,6 +377,7 @@ impl Default for Settings {
             tii_mode: TiiMode::Sensitive,
             tii_log: false,
             scan_channels: magicdab_dab::consts::BAND_III.iter().map(|(n, _)| n.to_string()).collect(),
+            cable_channels: false,
             max_services: 8,
             eti_delay_ms: 1000,
             spi: true,

@@ -87,7 +87,14 @@ function General() {
     <>
       {!androidApp && <p className="set-intro hint">{t('set_local_note')}</p>}
       <Card title={t('set_card_ui')}>
-        <Row label={t('language')}>
+        <Row
+          label={
+            <span className="label-icon">
+              <Languages size={16} aria-hidden="true" />
+              {t('language')}
+            </span>
+          }
+        >
           <select
             value={lang}
             onChange={(e) => {
@@ -489,6 +496,7 @@ function Receiver() {
   const state = useStore((st) => st.state)
   const [dev, setDev] = useField<any>('device', s?.device ?? { type: 'none' })
   const [ppm, setPpm] = useField('ppm', s?.ppm ?? 0)
+  const [cable, setCable] = useField('cableChannels', s?.cableChannels ?? false)
   const [idle, setIdle] = useField('idleScan', s?.idleScan ?? { enabled: false, idleMinutes: 5, intervalMinutes: 0 })
   const [maxServices, setMaxServices] = useField('maxServices', s?.maxServices ?? 8)
   const [etiDelay, setEtiDelay] = useField('etiDelayMs', s?.etiDelayMs ?? 1000)

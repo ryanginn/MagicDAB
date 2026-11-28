@@ -6,10 +6,15 @@ import type { StatsPoint, StatsReceiver } from '../types'
 
 type Tab = 'overview' | 'advanced'
 
-/** Numbers in the language of the interface (a decimal comma in Polish, German, Dutch and French). */
+/** Numbers in the language of the interface (a decimal comma in most of them). */
 function useFormat() {
   const lang = useStore((s) => s.lang)
-  const locale = { pl: 'pl-PL', de: 'de-DE', nl: 'nl-NL', fr: 'fr-FR', en: 'en-GB' }[lang] ?? 'en-GB'
+  const locale = (
+    {
+      pl: 'pl-PL', de: 'de-DE', nl: 'nl-NL', fr: 'fr-FR', en: 'en-GB', cs: 'cs-CZ', sk: 'sk-SK', it: 'it-IT', es: 'es-ES',
+      hr: 'hr-HR', nb: 'nb-NO', da: 'da-DK', sv: 'sv-SE', bg: 'bg-BG',
+    } as Record<string, string>
+  )[lang] ?? 'en-GB'
   const num = (v: number, digits = 1) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })
   // (volumes in bytes: octets in French; the rates below stay in bits)
   const [B, kB, MB, GB] = lang === 'fr' ? ['o', 'ko', 'Mo', 'Go'] : ['B', 'kB', 'MB', 'GB']

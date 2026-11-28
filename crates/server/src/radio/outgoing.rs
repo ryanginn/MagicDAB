@@ -308,6 +308,7 @@ impl Radio {
         self.hub.send(client, text(&dls_lines_json(&self.services)));
         let recent: Vec<&changes::ChangeEvent> = self.changes.recent.iter().rev().take(200).collect();
         self.hub.send(client, text(&json!({"type": "changeLog", "events": recent})));
+        self.hub.send(client, text(&self.ann_log.json()));
         if let Some(fm) = &self.fm {
             self.hub.send(client, text(&fm.state_json()));
             self.hub.send(client, text(&fm.scan_json()));
