@@ -49,8 +49,8 @@ pub struct Frame {
 /// the phase slope over SRO_SPAN carriers.
 fn span_product(w: &[Complex32]) -> Complex32 {
     let mut acc = Complex32::new(0.0, 0.0);
-    for i in SRO_SPAN..w.len() {
-        let j = if i < K / 2 || i >= K / 2 + SRO_SPAN {
+    for (i, wi) in w.iter().enumerate().skip(SRO_SPAN) {
+        let j = if !(K / 2..K / 2 + SRO_SPAN).contains(&i) {
             i - SRO_SPAN
         } else if i + 1 < K / 2 + SRO_SPAN {
             // (across the missing carrier 0: one closer in the list)
@@ -59,7 +59,7 @@ fn span_product(w: &[Complex32]) -> Complex32 {
             // (its partner would be carrier 0)
             continue;
         };
-        acc += w[i] * w[j].conj();
+        acc += wi * w[j].conj();
     }
     acc
 }

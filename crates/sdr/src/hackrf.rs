@@ -194,7 +194,9 @@ impl Shared {
         let lna_ok = || !lna_changes || unsafe { (api.set_lna)(dev, step.lna) } == 0;
         let vga_ok = || !vga_changes || unsafe { (api.set_vga)(dev, step.vga) } == 0;
         // (the gain that goes down first: no moment with both up, which could clip)
-        let ok = if set.is_some_and(|c| step.lna < c.lna) { lna_ok() && vga_ok() } else { vga_ok() && lna_ok() };
+        let (first, second): (&dyn Fn() -> bool, &dyn Fn() -> bool) =
+            if set.is_some_and(|c| step.lna < c.lna) { (&lna_ok, &vga_ok) } else { (&vga_ok, &lna_ok) };
+        let ok = first() && second();
         if ok {
             *set = Some(step);
             self.gain_index.store(i, Ordering::Relaxed);
