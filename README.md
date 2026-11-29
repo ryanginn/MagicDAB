@@ -70,7 +70,19 @@ Help, ideas, tunnels for your server and the multiplex changes heard by MagicDAB
   [the latest release](https://github.com/techkrzysiek/MagicDAB/releases/latest),
   unpack the whole zip and start `magicdab.exe`. The RTL-SDR stick needs the
   WinUSB driver once: Zadig is in the zip (see `README.txt` there).
-- Linux (x64, arm64): download `MagicDAB-<version>-linux-x64.zip` or
+- Linux (x64, arm64) as a service, in one command:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/techkrzysiek/MagicDAB/main/install.sh | sudo sh
+  ```
+  It checks the system (64-bit, glibc 2.35 or newer, and warns when the
+  system no longer gets security updates), installs libusb and unzip when
+  missing (apt, dnf, zypper, pacman), puts MagicDAB in `/opt/MagicDAB` for
+  the user `magicdab` with udev rules for the tuners and a systemd service,
+  and opens port 3222 in firewalld or ufw when they are on. New versions
+  install by themselves while no one listens (Settings > Internet >
+  Updates). Run it again to repair; `sudo sh -s -- --uninstall` (or
+  `--purge`, the settings too) removes it.
+- Linux by hand: download `MagicDAB-<version>-linux-x64.zip` or
   `MagicDAB-<version>-linux-arm64.zip` from
   [the latest release](https://github.com/techkrzysiek/MagicDAB/releases/latest),
   unpack it and start `./magicdab`: one program with the interface inside
