@@ -102,6 +102,7 @@ function Wizard() {
   const lang = useStore((s) => s.lang)
   const theme = useStore((s) => s.theme)
   const devices: string[] = useStore((s) => s.settings?.rtlsdrDevices) ?? []
+  const soapyDevices: { args: string; label: string }[] = useStore((s) => s.settings?.soapyDevices) ?? []
   const passwordFromEnv = useStore((s) => !!s.settings?.passwordFromEnv)
   const deviceFromArgs = useStore((s) => !!s.settings?.deviceFromArgs)
   const emptyList = useStore((s) => s.serviceList.length === 0)
@@ -134,6 +135,8 @@ function Wizard() {
           ? 'setup_password_mismatch'
           : null
   const devError = dev.type === 'rtlTcp' && (!String(dev.host ?? '').trim() || !(dev.port > 0 && dev.port < 65536))
+  // (the inputs that tune over the whole band: a scan right after the setup)
+  const scannable = dev.type === 'rtlSdr' || dev.type === 'soapy' || dev.type === 'hackrf'
   const tunnelUrl = tunnel.enabled && tunnel.subdomain && tunnel.host ? `https://${tunnel.subdomain}.${tunnel.host}` : null
   const blocked =
     (step === 'location' && loc.trim() !== '' && !location) ||
@@ -172,7 +175,7 @@ function Wizard() {
     // (a new password: this login stays, as after a change in the settings)
     saveSettings(s)
     // (after the settings: on the new input)
-    if (scan && (dev.type === 'rtlSdr' || dev.type === 'dtr100')) send({ type: 'scan', action: 'start' })
+    if (scan && (scannable || dev.type === 'dtr100')) send({ type: 'scan', action: 'start' })
     set({ setupOpen: false })
   }
   const last = index === STEPS.length - 1
@@ -205,7 +208,11 @@ function Wizard() {
           ? t('setup_dev_none')
           : dev.type === 'dtr100'
             ? 'DTR-100'
-            : dev.path ?? dev.type
+            : dev.type === 'soapy'
+              ? `SoapySDR ${dev.args || ''}`.trim()
+              : dev.type === 'hackrf'
+                ? `HackRF One ${dev.serial || ''}`.trim()
+                : dev.path ?? dev.type
 
   return (
     <div className="modal-back">
@@ -317,7 +324,7 @@ function Wizard() {
             <div className="setup-fields">
               <p className="hint">{t('setup_device_help')}</p>
               <div className="setup-options" role="radiogroup">
-                {(['rtlSdr', 'rtlTcp', 'dtr100', 'none'] as const).map((type) => (
+                {(['rtlSdr', 'rtlTcp', 'dtr100', 'hackrf', 'soapy', 'none'] as const).map((type) => (
                   <label key={type} className={'setup-option' + (dev.type === type ? ' on' : '')}>
                     <input
                       type="radio"
@@ -328,6 +335,8 @@ function Wizard() {
                         if (type === initial.device?.type) setDev(initial.device)
                         else if (type === 'rtlSdr') setDev({ type, index: 0, ppm: 0, bias_tee: false })
                         else if (type === 'rtlTcp') setDev({ type, host: '', port: 1234 })
+                        else if (type === 'hackrf') setDev({ type, serial: '' })
+                        else if (type === 'soapy') setDev({ type, args: soapyDevices[0]?.args ?? 'driver=sdrplay', bias_tee: false })
                         else setDev({ type })
                       }}
                     />
@@ -368,6 +377,37 @@ function Wizard() {
                     />
                   </span>
                 </label>
+              )}
+              {dev.type === 'soapy' && (
+                <>
+                  <label>
+                    {t('set_soapy_args')}
+                    <span className="row">
+                      <input type="text" value={dev.args ?? ''} placeholder="driver=sdrplay" onChange={(e) => setDev({ ...dev, args: e.target.value.trim() })} />
+                      {soapyDevices.length > 0 && (
+                        <select value="" onChange={(e) => e.target.value && setDev({ ...dev, args: e.target.value })}>
+                          <option value="">{t('set_soapy_found')}</option>
+                          {soapyDevices.map((d) => (
+                            <option key={d.args} value={d.args}>
+                              {d.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </span>
+                  </label>
+                  {soapyDevices.length === 0 && <div className="hint">{t('setup_dev_soapy_none_found')}</div>}
+                  <div className="hint">{t('set_soapy_hint')}</div>
+                </>
+              )}
+              {dev.type === 'hackrf' && (
+                <>
+                  <label>
+                    {t('set_hackrf_serial')}
+                    <input type="text" value={dev.serial ?? ''} onChange={(e) => setDev({ ...dev, serial: e.target.value.trim() })} />
+                  </label>
+                  <div className="hint">{t('set_hackrf_serial_hint')}</div>
+                </>
               )}
               {deviceFromArgs && <div className="hint warn">{t('setup_dev_args')}</div>}
             </div>
@@ -446,7 +486,7 @@ function Wizard() {
                 <dd>{tunnelUrl ?? t('tunnel_state_off')}</dd>
               </dl>
               {/* (rtl_tcp stays on one channel: nothing to scan) */}
-              {dev.type === 'rtlSdr' && (
+              {scannable && (
                 <label className="check">
                   <input type="checkbox" checked={scan} onChange={(e) => setScan(e.target.checked)} /> {t('setup_scan')}
                 </label>
