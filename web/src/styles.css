@@ -3604,14 +3604,23 @@ table.table {
   background: var(--list-hover);
 }
 
+/* (a set width: the absolute menu would shrink to the little button it hangs
+   from; at most what fits left of it, the heart beside it takes about 48 px) */
 .mux-menu {
-  min-width: 320px;
-  max-width: min(420px, 90vw);
+  width: min(340px, calc(100vw - 64px));
 }
 
+/* channel, name and signal on the first line, frequency, EId and SId under the
+   name across the rest of the width */
 .mux-menu button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'ch label side'
+    '. meta meta';
+  column-gap: 10px;
+  row-gap: 2px;
   align-items: center;
-  gap: 10px;
 }
 
 .mux-menu button.current {
@@ -3620,6 +3629,7 @@ table.table {
 }
 
 .mux-ch {
+  grid-area: ch;
   flex: none;
   min-width: 40px;
   text-align: center;
@@ -3631,14 +3641,32 @@ table.table {
   padding: 1px 6px;
 }
 
-.mux-main {
-  flex: 1;
+/* the station on its own line under the title */
+.mux-title-svc {
+  display: block;
+}
+
+.mux-meta {
+  grid-area: meta;
   display: flex;
-  flex-direction: column;
-  min-width: 0;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  font-size: 12.5px;
+}
+
+/* (wrapped between the items, never inside one) */
+.mux-meta > span {
+  white-space: nowrap;
+}
+
+.mux-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .mux-label {
+  grid-area: label;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -3646,7 +3674,8 @@ table.table {
 }
 
 .mux-side {
-  flex: none;
+  grid-area: side;
+  justify-self: end;
 }
 
 .now-tag {
@@ -3682,6 +3711,13 @@ table.table {
 }
 .mux-signal .sigbars {
   transform: scale(0.8);
+}
+
+/* (a narrow phone: the bars tell the level, the name of the multiplex keeps its room) */
+@media (max-width: 420px) {
+  .mux-signal b {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- station browser */

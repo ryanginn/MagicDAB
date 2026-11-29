@@ -13,7 +13,7 @@ import { useEffect, useRef } from 'react'
 import { audioCoding, fullSid, hex, mhz, fmMhz, ageShort, whenShort, componentLabel, dlsKey, findService, playingService, secondaries, ANNOUNCEMENT_TYPES, announcementsFor, announcementSource } from '../util'
 import type { Announcement } from '../util'
 import { announcementBack, goBack, listenToAnnouncement } from '../announcements'
-import type { Service, Linking, LinkInfo } from '../types'
+import type { Service, Linking, LinkInfo, EnsembleEntry } from '../types'
 import { StationBrowser } from './StationsView'
 import { NowDetails } from '../components/NowDetails'
 import { JournalineCard } from '../components/Journaline'
@@ -256,7 +256,12 @@ function MuxSignal({ snr, lastSeen }: { snr: number; lastSeen: number }) {
   )
 }
 
-/** Same service (country code + PI/SId) on other ensembles: small icon with a dropdown list. */
+/**
+ * Same service (country code + PI/SId) on other ensembles: small icon with a
+ * dropdown list. With the DAB services it is hard linked to (FIG 0/6: the same
+ * programme under another SId, e.g. a local multiplex giving it its own), when
+ * the ECC agrees or the ensemble is one the service is said to be in (FIG 0/24).
+ */
 function OtherMuxes({ svc }: { svc: Service }) {
   const t = useT()
   const list = useStore((s) => s.serviceList)
@@ -267,11 +272,31 @@ function OtherMuxes({ svc }: { svc: Service }) {
   const allowed = useChannelAllowed()
   const ecc = svc.ecc
   const isCurrent = (e: { eid: number; channel: string }) => current.valid && e.eid === current.eid && e.channel === current.channel
-  const items = list
-    .filter((e) => allowed(e.channel) || isCurrent(e))
-    .filter((e) => e.services.some((x) => x.sid === svc.sid && (x.ecc === null || ecc === null || x.ecc === ecc)))
-    .sort((a, b) => Number(isCurrent(b)) - Number(isCurrent(a)) || b.snr - a.snr)
-  const others = items.filter((e) => !isCurrent(e))
+  const hardLinks = (svc.linking?.links ?? [])
+    .filter((l) => l.kind === 'DAB' && l.hard)
+    .map((l) => ({ sid: parseInt(l.id, 16), ecc: l.ecc ? parseInt(l.ecc, 16) : null }))
+    .filter((l) => l.sid !== svc.sid)
+  const listed = new Set((svc.linking?.ensembles ?? []).map((x) => parseInt(x.eid, 16)))
+  // (every ensemble once, with the SId to select there: its own first)
+  const items: { e: EnsembleEntry; sid: number; sidEcc: number | null; linked: boolean }[] = []
+  for (const e of list) {
+    if (!allowed(e.channel) && !isCurrent(e)) continue
+    if (e.services.some((x) => x.sid === svc.sid && (x.ecc === null || ecc === null || x.ecc === ecc))) {
+      items.push({ e, sid: svc.sid, sidEcc: ecc, linked: false })
+      continue
+    }
+    if (isCurrent(e)) continue
+    const x = e.services.find((x) =>
+      hardLinks.some(
+        (l) =>
+          (x.sid & 0xffff) === l.sid &&
+          (listed.has(e.eid) || (l.ecc !== null ? x.ecc === l.ecc : x.ecc === null || ecc === null || x.ecc === ecc)),
+      ),
+    )
+    if (x) items.push({ e, sid: x.sid, sidEcc: x.ecc, linked: true })
+  }
+  items.sort((a, b) => Number(isCurrent(b.e)) - Number(isCurrent(a.e)) || b.e.snr - a.e.snr)
+  const others = items.filter((i) => !isCurrent(i.e))
   if (!others.length) return null
   return (
     <span className="dropdown" ref={box}>
@@ -282,9 +307,12 @@ function OtherMuxes({ svc }: { svc: Service }) {
       {open && (
         <div className="dropdown-menu mux-menu">
           <div className="dropdown-title">
-            {t('other_mux')}, {svc.label} ({(ecc ? hex(ecc, 2) : '') + svc.sidHex})
+            {t('other_mux')}
+            <span className="mux-title-svc">
+              {svc.label} ({(ecc ? hex(ecc, 2) : '') + svc.sidHex})
+            </span>
           </div>
-          {items.map((e) => {
+          {items.map(({ e, sid, sidEcc, linked }) => {
             const cur = isCurrent(e)
             return (
               <button
@@ -293,15 +321,24 @@ function OtherMuxes({ svc }: { svc: Service }) {
                 disabled={cur}
                 onClick={() => {
                   setOpen(false)
-                  selectService(svc.sid, 0, e.channel)
+                  selectService(sid, 0, e.channel)
                 }}
               >
-                <span className="mux-ch">{e.channel}</span>
-                <span className="mux-main">
-                  <span className="mux-label">{e.label}</span>
-                  <span className="hint">
-                    {mhz(e.frequency)} MHz, EId {hex(e.ecc, 2)}
+                <span className="mux-ch" title={`${mhz(e.frequency)} MHz`}>
+                  {e.channel}
+                </span>
+                <span className="mux-label">{e.label}</span>
+                {/* (under the name and the signal: the width of the menu; the frequency is the channel's) */}
+                <span className="mux-meta hint">
+                  <span>
+                    EId {hex(e.ecc, 2)}
                     {hex(e.eid)}
+                  </span>
+                  {/* (another SId: hard linked, FIG 0/6) */}
+                  <span className={linked ? 'mux-linked' : undefined} title={linked ? t('hard_help') : undefined}>
+                    {linked && <Link2 size={12} aria-hidden />}
+                    SId {hex(sidEcc, 2)}
+                    {hex(sid)}
                   </span>
                 </span>
                 <span className="mux-side">
