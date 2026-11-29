@@ -1058,7 +1058,7 @@ export const nl = {
   set_cable_channels: "DAB-kabelkanalen (16A tot 17D)",
   set_cable_channels_hint: "Voor kabelnetten boven band III",
   antenna_tone: "Antennetoon",
-  antenna_tone_hint: "Een toon die meestijgt met de SNR (een octaaf per 10 dB, laag zonder synchronisatie): richt de antenne zonder naar het scherm te kijken.",
+  antenna_tone_hint: "Piepjes die hoger en sneller worden met de SNR (een halve toon per dB), een langzame lage tik zonder synchronisatie: richt de antenne zonder naar het scherm te kijken.",
   ann_log_empty: "Nog geen omroepberichten. Ze worden gelogd zolang de ontvanger op een multiplex blijft (niet tijdens scans), sinds de start van het programma.",
   ann_log_on_air: "nu in de ether",
   scan_channels_found: "kanalen met DAB",

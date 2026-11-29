@@ -151,12 +151,26 @@ function receiverRows(t: (k: string) => string, state: RadioState | null): [stri
 }
 
 /**
- * A tone for pointing the antenna without looking at the screen: 220 Hz at
- * 0 dB SNR, an octave higher every 10 dB (1760 Hz at 30 dB), a low 110 Hz
- * without synchronisation. Only in this browser, while the box is ticked.
+ * Beeps for pointing the antenna without looking at the screen, as from a
+ * satellite finder: with synchronisation the pitch climbs a semitone per dB
+ * of SNR (C4 at 0 dB, about 1.5 kHz at 30 dB) and the beeps come faster
+ * (2 a second at 0 dB, 8 at 30 dB); without it a slow low tick. The SNR moves
+ * the note by whole dB only, with a little hysteresis, so a steady signal
+ * gives a steady note (a gliding tone wobbled with every jitter of the SNR).
+ * Only in this browser, while the box is ticked.
  */
 function useAntennaTone(on: boolean, synced: boolean, snr: number | null) {
-  const nodes = useRef<{ ctx: AudioContext; osc: OscillatorNode; gain: GainNode } | null>(null)
+  // the level the beeps play: whole dB of SNR, null without sync
+  const level = useRef<number | null>(null)
+  useEffect(() => {
+    if (!synced || snr == null) {
+      level.current = null
+      return
+    }
+    const v = Math.max(0, Math.min(30, snr))
+    const cur = level.current
+    if (cur == null || Math.abs(v - cur) > 0.7) level.current = Math.round(v)
+  }, [synced, snr])
   useEffect(() => {
     if (!on) return
     let ctx: AudioContext
@@ -165,29 +179,41 @@ function useAntennaTone(on: boolean, synced: boolean, snr: number | null) {
     } catch {
       return
     }
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.type = 'sine'
-    gain.gain.value = 0.08
-    osc.connect(gain).connect(ctx.destination)
-    osc.start()
-    nodes.current = { ctx, osc, gain }
-    return () => {
-      nodes.current = null
-      try {
-        osc.stop()
-      } catch {
-        // (already stopped)
+    const beep = (at: number, freq: number, len: number) => {
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.value = freq
+      // (soft edges: no clicks)
+      g.gain.setValueAtTime(0, at)
+      g.gain.linearRampToValueAtTime(0.12, at + 0.005)
+      g.gain.setValueAtTime(0.12, at + len - 0.01)
+      g.gain.linearRampToValueAtTime(0, at + len)
+      osc.connect(g).connect(ctx.destination)
+      osc.start(at)
+      osc.stop(at + len + 0.01)
+    }
+    let next = ctx.currentTime + 0.05
+    // (the beeps are put on the audio clock a little ahead: a page's timers are not exact)
+    const timer = setInterval(() => {
+      while (next < ctx.currentTime + 0.15) {
+        // (after a pause of the timer, from now on, not a burst of the missed ones)
+        if (next < ctx.currentTime) next = ctx.currentTime + 0.01
+        const l = level.current
+        if (l == null) {
+          beep(next, 196, 0.04)
+          next += 1
+        } else {
+          beep(next, 261.63 * Math.pow(2, l / 12), 0.06)
+          next += 0.5 - (l / 30) * 0.375
+        }
       }
+    }, 40)
+    return () => {
+      clearInterval(timer)
       void ctx.close()
     }
   }, [on])
-  useEffect(() => {
-    const n = nodes.current
-    if (!n) return
-    const f = synced && snr != null ? 220 * Math.pow(2, Math.max(0, Math.min(30, snr)) / 10) : 110
-    n.osc.frequency.setTargetAtTime(f, n.ctx.currentTime, 0.08)
-  }, [on, synced, snr])
 }
 
 export default function SignalView() {

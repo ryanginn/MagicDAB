@@ -1058,7 +1058,7 @@ export const es = {
   set_cable_channels: "Canales DAB de cable (16A a 17D)",
   set_cable_channels_hint: "Para redes de cable por encima de la banda III",
   antenna_tone: "Tono de antena",
-  antenna_tone_hint: "Un tono que sube con la SNR (una octava cada 10 dB, grave sin sincronización): orienta la antena sin mirar la pantalla.",
+  antenna_tone_hint: "Pitidos cada vez más agudos y rápidos con la SNR (un semitono por dB), un tic lento y grave sin sincronización: orienta la antena sin mirar la pantalla.",
   ann_log_empty: "Aún no hay avisos. Se registran mientras el receptor se queda en un múltiplex (no durante las exploraciones), desde que se inició el programa.",
   ann_log_on_air: "en el aire ahora",
   scan_channels_found: "canales con DAB",

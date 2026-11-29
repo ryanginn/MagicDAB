@@ -1058,7 +1058,7 @@ export const cs = {
   set_cable_channels: "Kabelové kanály DAB (16A až 17D)",
   set_cable_channels_hint: "Pro kabelové sítě nad pásmem III",
   antenna_tone: "Tón pro anténu",
-  antenna_tone_hint: "Tón, který stoupá se SNR (o oktávu každých 10 dB, hluboký bez synchronizace): anténu nasměrujete bez dívání na obrazovku.",
+  antenna_tone_hint: "Pípání, které se se SNR zvyšuje a zrychluje (o půltón na každý dB), bez synchronizace pomalé hluboké tikání: anténu nasměrujete bez dívání na obrazovku.",
   ann_log_empty: "Zatím žádná hlášení. Zaznamenávají se, dokud přijímač zůstává na multiplexu (ne při skenech), od spuštění programu.",
   ann_log_on_air: "teď ve vysílání",
   scan_channels_found: "kanály s DAB",

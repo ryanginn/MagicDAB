@@ -1058,7 +1058,7 @@ export const hr = {
   set_cable_channels: "Kabelski DAB kanali (16A do 17D)",
   set_cable_channels_hint: "Za kabelske mreže iznad pojasa III",
   antenna_tone: "Ton za antenu",
-  antenna_tone_hint: "Ton koji raste sa SNR-om (oktava svakih 10 dB, nizak bez sinkronizacije): usmjerite antenu bez gledanja u zaslon.",
+  antenna_tone_hint: "Pištanje koje je sve više i brže sa SNR-om (poluton po dB), sporo duboko kucanje bez sinkronizacije: usmjerite antenu bez gledanja u zaslon.",
   ann_log_empty: "Još nema obavijesti. Bilježe se dok prijamnik ostaje na multipleksu (ne tijekom skeniranja), od pokretanja programa.",
   ann_log_on_air: "sada u eteru",
   scan_channels_found: "kanali s DAB-om",

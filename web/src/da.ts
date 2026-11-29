@@ -1058,7 +1058,7 @@ export const da = {
   set_cable_channels: "DAB-kanaler i kabel (16A til 17D)",
   set_cable_channels_hint: "Til kabelnet over bånd III",
   antenna_tone: "Antennetone",
-  antenna_tone_hint: "En tone, der stiger med SNR (en oktav pr. 10 dB, dyb uden synkronisering): ret antennen ind uden at se på skærmen.",
+  antenna_tone_hint: "Bip, der bliver lysere og hurtigere med SNR (en halvtone pr. dB), et langsomt dybt tik uden synkronisering: ret antennen ind uden at se på skærmen.",
   ann_log_empty: "Ingen meddelelser endnu. De logges, mens modtageren bliver på en multiplex (ikke under scanninger), siden programmet startede.",
   ann_log_on_air: "i luften nu",
   scan_channels_found: "kanaler med DAB",
