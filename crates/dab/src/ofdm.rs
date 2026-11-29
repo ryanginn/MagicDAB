@@ -44,6 +44,41 @@ pub struct Frame {
     pub msc_mask: [u64; 2],
 }
 
+/// The fourth powers (by carrier, -768..-1, 1..768) of carriers SRO_SPAN
+/// apart, one times the other conjugated, summed: their phase is four times
+/// the phase slope over SRO_SPAN carriers.
+fn span_product(w: &[Complex32]) -> Complex32 {
+    let mut acc = Complex32::new(0.0, 0.0);
+    for i in SRO_SPAN..w.len() {
+        let j = if i < K / 2 || i >= K / 2 + SRO_SPAN {
+            i - SRO_SPAN
+        } else if i + 1 < K / 2 + SRO_SPAN {
+            // (across the missing carrier 0: one closer in the list)
+            i - SRO_SPAN + 1
+        } else {
+            // (its partner would be carrier 0)
+            continue;
+        };
+        acc += w[i] * w[j].conj();
+    }
+    acc
+}
+
+/// Turns carrier k of a symbol by `step` times k (`active`: the bins of the
+/// carriers -768..-1, 1..768 in this order).
+fn derotate(y: &mut [Complex32], active: &[usize], step: f32) {
+    let d = Complex32::from_polar(1.0, step);
+    let mut r = Complex32::from_polar(1.0, -step * (K / 2) as f32);
+    for (i, &bin) in active.iter().enumerate() {
+        if i == K / 2 {
+            // (no carrier 0)
+            r *= d;
+        }
+        y[bin] *= r;
+        r *= d;
+    }
+}
+
 /// Symbols of the frame whose points make the constellation (MSC symbols);
 /// every fourth carrier of them.
 const CONSTELLATION_SYMBOLS: [usize; 3] = [5, 30, 60];
@@ -138,6 +173,17 @@ const MAX_CARRIER_OFFSET: i32 = 35;
 const MAX_NCO_HZ: f32 = (MAX_CARRIER_OFFSET + 5) as f32 * CARRIER_SPACING;
 /// Smoothing of the soft bit reference level (per symbol, about 8 frames).
 const SOFT_REF_ALPHA: f32 = 1.0 / 600.0;
+
+/// Sample clock offset: the share of the residual phase slope a frame
+/// corrects (a clock's offset hardly moves: slowly, which keeps the noise
+/// of a weak signal out, 95 % in about 3 s), and the largest offset
+/// corrected (300 ppm, in radians per carrier and symbol: 2 pi T_S 300e-6 / T_U).
+const SRO_GAIN: f32 = 0.1;
+const SRO_MAX: f32 = 2.0 * PI * T_S as f32 * 300e-6 / T_U as f32;
+/// Carriers between the two of a pair the slope is measured over: the phase
+/// between neighbours is far too small against the noise; at 300 ppm four
+/// times the phase over 128 carriers is 1.2 radians, clear of pi.
+const SRO_SPAN: usize = 128;
 
 struct SampleBuffer {
     data: Vec<Complex32>,
@@ -303,6 +349,21 @@ pub struct OfdmDemodulator {
     zbuf: Vec<Complex32>,
     /// Remove the common phase error of every symbol (tuner phase noise).
     cpe: bool,
+    /// Correct the sample clock offset. A receiver whose clock is off by
+    /// some ppm (a HackRF 58 ppm: 10.5 kHz at 180 MHz) takes its symbols
+    /// a little earlier or later each time; the FFT turns the drift into a
+    /// phase slope over the carriers that grows symbol by symbol (between
+    /// two symbols +-20 degrees at the edges, the constellation smeared into
+    /// arcs, and much more against the channel estimate late in a frame).
+    sro: bool,
+    /// The slope corrected (radians per carrier and symbol, symbol l of a
+    /// frame turned by -l times it), the residual one of the frame (fourth
+    /// powers of carriers SRO_SPAN apart, summed), the fourth powers of the
+    /// symbol by carrier and the offset last logged (ppm).
+    sro_slope: f32,
+    sro_acc: Complex32,
+    sro_w4: Vec<Complex32>,
+    sro_logged: f32,
     /// Channel impulse response of the current phase reference symbol.
     cir: Vec<Complex32>,
     /// Spectrum of the null symbol for the noise floor (the window of
@@ -388,6 +449,11 @@ impl OfdmDemodulator {
             noise_power: 0.0,
             zbuf: vec![Complex32::new(0.0, 0.0); T_U],
             cpe: std::env::var("MAGICDAB_CPE").map(|v| v != "0").unwrap_or(true),
+            sro: std::env::var("MAGICDAB_SRO").map(|v| v != "0").unwrap_or(true),
+            sro_slope: 0.0,
+            sro_acc: Complex32::new(0.0, 0.0),
+            sro_w4: vec![Complex32::new(0.0, 0.0); K],
+            sro_logged: 0.0,
             soft_mode: std::env::var("MAGICDAB_SOFTMODE").ok().and_then(|v| v.parse().ok()).unwrap_or(3),
             cir: vec![Complex32::new(0.0, 0.0); T_U],
             null_noise: vec![Complex32::new(0.0, 0.0); T_U],
@@ -469,6 +535,23 @@ impl OfdmDemodulator {
             if self.prof.on {
                 self.prof.report(&mut self.buf.mix_time);
             }
+        }
+    }
+
+    /// The residual phase slope of the frame into the one corrected.
+    fn update_sro(&mut self) {
+        let acc = std::mem::replace(&mut self.sro_acc, Complex32::new(0.0, 0.0));
+        if !self.sro || acc.norm() <= 0.0 {
+            return;
+        }
+        let step = SRO_GAIN * acc.arg() / (4 * SRO_SPAN) as f32;
+        self.sro_slope = (self.sro_slope + step).clamp(-SRO_MAX, SRO_MAX);
+        let to_ppm = |slope: f32| slope * T_U as f32 / (2.0 * PI * T_S as f32) * 1e6;
+        let ppm = to_ppm(self.sro_slope);
+        // (once it has settled)
+        if to_ppm(step).abs() < 0.5 && (ppm - self.sro_logged).abs() >= 5.0 {
+            self.sro_logged = ppm;
+            log::info!("sample clock off by about {ppm:+.0} ppm: corrected");
         }
     }
 
@@ -874,6 +957,10 @@ impl OfdmDemodulator {
             let cur = l & 1;
             let prev = cur ^ 1;
             self.fft_window(at(T_NULL + l * T_S + T_G - adv), cur);
+            if self.sro && self.sro_slope != 0.0 {
+                // (the drift since the phase reference symbol, whose timing the frame has)
+                derotate(&mut self.symbols[cur], &self.active, -self.sro_slope * l as f32);
+            }
             let (a, b) = self.symbols.split_at(1);
             let (ycur, yprev) = if cur == 1 { (&b[0], &a[0]) } else { (&a[0], &b[0]) };
             if reference {
@@ -910,17 +997,25 @@ impl OfdmDemodulator {
             let mut sum_abs = 0f32;
             let mut sum_pw = 0f32;
             let mut c4 = Complex32::new(0.0, 0.0);
-            for &bin in &self.active {
+            for (i, &bin) in self.active.iter().enumerate() {
                 let z = ycur[bin] * yprev[bin].conj();
                 self.zbuf[bin] = z;
                 let a = z.norm();
                 sum_abs += a;
                 sum_pw += ycur[bin].norm_sqr();
-                if a > 0.0 {
-                    // fourth power removes the QPSK modulation, weight by amplitude
+                // fourth power removes the QPSK modulation, weight by amplitude
+                let w = if a > 0.0 {
                     let z2 = z * z;
-                    c4 += z2 * z2 / (a * a * a);
-                }
+                    z2 * z2 / (a * a * a)
+                } else {
+                    Complex32::new(0.0, 0.0)
+                };
+                c4 += w;
+                self.sro_w4[i] = w;
+            }
+            // (a symbol with some QPSK structure: noise would only walk the estimate)
+            if self.sro && c4.norm() > 0.1 * sum_abs {
+                self.sro_acc += span_product(&self.sro_w4);
             }
             if self.cpe {
                 // QPSK points sit at odd multiples of 45 degrees, z^4 points to 180 degrees
@@ -933,7 +1028,15 @@ impl OfdmDemodulator {
             sig_power += sum_pw as f64;
             if want_spectrum && CONSTELLATION_SYMBOLS.contains(&l) && sum_abs > 0.0 {
                 let mean = sum_abs / K as f32;
-                constellation.get_or_insert_with(Vec::new).extend(self.active.iter().step_by(4).map(|&b| self.zbuf[b] / mean));
+                // each carrier against its own level: the frequency response of
+                // the channel and the receiver (2 dB of tilt across the block seen
+                // with a HackRF) is no error of the demodulation, and spread the
+                // points in and out (the MER after equalisation, as an analyser has it)
+                let cp = &self.carrier_power;
+                constellation.get_or_insert_with(Vec::new).extend(self.active.iter().step_by(4).map(|&b| {
+                    let p = cp[b];
+                    self.zbuf[b] / if coherent && p > 0.0 { p } else { mean }
+                }));
             }
             // Soft bit scaling uses a long term reference level so that symbols
             // hit by a fade get proportionally less reliable soft bits, which
@@ -1117,6 +1220,7 @@ impl OfdmDemodulator {
 
         self.frame.snr_db = self.snr;
         self.frame.freq_offset_hz = self.buf.nco_freq + fine_offset;
+        self.update_sro();
         self.frame.spectrum = spectrum.map(|mut v| {
             let n = L as f32;
             for x in v.iter_mut() {
@@ -1378,6 +1482,39 @@ mod window_tests {
             v[(adv + d).rem_euclid(T_U as i32) as usize] = Complex32::new(p.sqrt(), 0.0);
         }
         v
+    }
+
+    #[test]
+    fn the_span_product_finds_the_slope() {
+        // QPSK points (fourth powers of them all point the same way) turned by 0.0004 k
+        let slope = 0.0004f32;
+        let active: Vec<usize> = carriers().map(carrier_bin).collect();
+        let mut y = vec![Complex32::new(0.0, 0.0); T_U];
+        for (n, k) in carriers().enumerate() {
+            let q = std::f32::consts::FRAC_PI_4 * (2 * (n * 7 % 4) + 1) as f32;
+            y[carrier_bin(k)] = Complex32::from_polar(1.0, q + slope * k as f32);
+        }
+        let w: Vec<Complex32> = active
+            .iter()
+            .map(|&b| {
+                let z2 = y[b] * y[b];
+                z2 * z2
+            })
+            .collect();
+        let got = span_product(&w).arg() / (4 * SRO_SPAN) as f32;
+        assert!((got - slope).abs() < 1e-6, "{got}");
+    }
+
+    #[test]
+    fn each_carrier_turns_by_its_index() {
+        let active: Vec<usize> = carriers().map(carrier_bin).collect();
+        let mut y = vec![Complex32::new(1.0, 0.0); T_U];
+        derotate(&mut y, &active, 0.001);
+        for k in [-768, -400, -1, 1, 300, 768] {
+            let p = y[carrier_bin(k)].arg();
+            assert!((p - 0.001 * k as f32).abs() < 1e-4, "{k}: {p}");
+            assert!((y[carrier_bin(k)].norm() - 1.0).abs() < 1e-4);
+        }
     }
 
     #[test]
