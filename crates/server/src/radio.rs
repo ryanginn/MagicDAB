@@ -16,7 +16,7 @@ use crate::linking::{Action, Follower};
 use crate::radiodns;
 use crate::radiovis;
 use crate::rawrec::RawRecorder;
-use crate::servicelist::{now, FormatEntry, ServiceList};
+use crate::servicelist::{now, FormatEntry, ServiceList, TII_CONFIRM};
 use crate::spi::SpiStore;
 use crate::txdb::{distance_azimuth, TxDb};
 use crate::view::{self, LongLabels};
@@ -229,9 +229,12 @@ struct BandScan {
     stations: HashSet<(u8, u32)>,
     silent: bool,
     return_to: Option<(String, Option<ServiceKey>)>,
+    /// Codes decoded in TII_CONFIRM results on the channel scanned now.
     tii: Vec<String>,
+    /// The results each code was decoded in there.
+    tii_count: HashMap<String, u32>,
     /// TII results (integration periods) on the channel scanned now: a
-    /// complete multiplex waits for the first one, so that its codes come along.
+    /// complete multiplex waits for TII_CONFIRM of them, so that its codes come along.
     tii_results: u32,
     dx: Option<DxScan>,
     /// The channel is being tried a second time at another gain (a strong
@@ -314,6 +317,8 @@ pub struct Radio {
     time: Option<DabTime>,
     tii: Value,
     tii_codes: Vec<TiiCode>,
+    /// The results each code was decoded in since the tuning (servicelist::TII_CONFIRM).
+    tii_count: HashMap<String, u32>,
     service_list: ServiceList,
     /// Unsaved changes of the received ensemble: (first, last).
     list_dirty: Option<(Instant, Instant)>,
@@ -570,6 +575,7 @@ impl Radio {
             time: None,
             tii: json!({"type": "tii", "codes": []}),
             tii_codes: Vec::new(),
+            tii_count: HashMap::new(),
             service_list,
             list_dirty: None,
             dyn_labels,

@@ -3,6 +3,7 @@
 use magicdab_dab::audio::AudioFormat;
 use magicdab_dab::ensemble::{Ensemble, Service};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -121,6 +122,10 @@ pub struct EnsembleEntry {
     pub snr: f32,
     #[serde(default)]
     pub tii: Vec<String>,
+    /// When each of `tii` was last heard (Unix time): one not heard for
+    /// TII_FORGET leaves (a code the decoder once made up does not stay).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tii_heard: BTreeMap<String, i64>,
     /// The sub-channels, by start.
     #[serde(default)]
     pub subchannels: Vec<SubchEntry>,
@@ -142,6 +147,12 @@ pub struct EnsembleEntry {
 pub const GONE_AFTER: i64 = 24 * 3600;
 /// TII codes an entry keeps (the ones heard last).
 const TII_KEPT: usize = 16;
+/// A TII code joins an entry once decoded in this many results of one
+/// reception (a scan's look at the channel, a tuning): a code made up once
+/// (two transmitters of one comb, noise on a weak code) is not one.
+pub const TII_CONFIRM: u32 = 2;
+/// A code not heard for this long leaves the entry, once the multiplex is heard.
+const TII_FORGET: i64 = 30 * 86400;
 pub const GONE_MISSES: u32 = 10;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -176,7 +187,8 @@ impl ServiceList {
     /// is new: worth saving and sending.
     pub fn heard(&mut self, channel: &str, eid: u16, snr: f32, tii: &[String]) -> bool {
         let Some(e) = self.ensembles.iter_mut().find(|e| e.channel == channel && e.eid == eid) else { return false };
-        e.last_seen = now();
+        let t = now();
+        e.last_seen = t;
         e.snr = snr;
         let mut added = false;
         for code in tii {
@@ -184,12 +196,21 @@ impl ServiceList {
                 e.tii.push(code.clone());
                 added = true;
             }
+            e.tii_heard.insert(code.clone(), t);
         }
+        // (codes kept by older versions, without a time: counted from now)
+        for code in &e.tii {
+            e.tii_heard.entry(code.clone()).or_insert(t);
+        }
+        let before = e.tii.len();
+        e.tii.retain(|c| e.tii_heard.get(c).is_some_and(|&h| t - h <= TII_FORGET));
+        let forgot = e.tii.len() != before;
         if e.tii.len() > TII_KEPT {
             let extra = e.tii.len() - TII_KEPT;
             e.tii.drain(..extra);
         }
-        added
+        e.tii_heard.retain(|c, _| e.tii.contains(c));
+        added || forgot
     }
 
     pub fn update(&mut self, channel: &str, frequency: u32, ens: &Ensemble, snr: f32) -> bool {
@@ -279,6 +300,7 @@ impl ServiceList {
             last_seen: now(),
             snr,
             tii: Vec::new(),
+            tii_heard: BTreeMap::new(),
             subchannels,
             data,
             secondary,
@@ -347,9 +369,9 @@ impl ServiceList {
                     || e.subchannels != entry.subchannels
                     || e.data != entry.data
                     || e.secondary != entry.secondary;
-                let tii = std::mem::take(&mut e.tii);
+                let (tii, heard) = (std::mem::take(&mut e.tii), std::mem::take(&mut e.tii_heard));
                 *e = entry;
-                e.tii = tii;
+                (e.tii, e.tii_heard) = (tii, heard);
                 changed
             }
             None => {
@@ -512,6 +534,26 @@ mod tests {
         let many: Vec<String> = (1..=20).map(|i| format!("1-{i}")).collect();
         assert!(l.heard("11B", mux().eid.unwrap(), 19.0, &many));
         assert_eq!((l.ensembles[0].tii.len(), l.ensembles[0].tii[0].as_str()), (TII_KEPT, "1-5"));
+        assert_eq!(l.ensembles[0].tii_heard.len(), TII_KEPT);
+    }
+
+    #[test]
+    fn a_code_not_heard_for_a_month_leaves() {
+        let mut l = ServiceList::default();
+        l.update("11B", 218640, &mux(), 20.0);
+        let eid = mux().eid.unwrap();
+        let codes = |c: &[&str]| c.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(l.heard("11B", eid, 19.0, &codes(&["7-1", "9-3"])));
+        // (9-3 last heard a month ago)
+        *l.ensembles[0].tii_heard.get_mut("9-3").unwrap() -= TII_FORGET + 1;
+        assert!(l.heard("11B", eid, 19.0, &codes(&["7-1"])), "a code forgotten is a change");
+        assert_eq!(l.ensembles[0].tii, codes(&["7-1"]));
+        assert_eq!(l.ensembles[0].tii_heard.keys().collect::<Vec<_>>(), vec!["7-1"]);
+        // a list of an older version, without times: its codes stay a month
+        l.ensembles[0].tii.push("5-5".into());
+        l.ensembles[0].tii_heard.clear();
+        assert!(!l.heard("11B", eid, 19.0, &[]));
+        assert_eq!(l.ensembles[0].tii, codes(&["7-1", "5-5"]));
     }
 
     #[test]

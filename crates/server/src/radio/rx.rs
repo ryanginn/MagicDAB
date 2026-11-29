@@ -145,7 +145,9 @@ impl Radio {
                     scan.tii_results += 1;
                     for c in &self.tii_codes {
                         let code = format!("{}-{}", c.main, c.sub);
-                        if !scan.tii.contains(&code) {
+                        let n = scan.tii_count.entry(code.clone()).or_insert(0);
+                        *n += 1;
+                        if *n >= TII_CONFIRM && !scan.tii.contains(&code) {
                             scan.tii.push(code);
                         }
                         if let Some(dx) = scan.dx.as_mut() {
@@ -157,7 +159,15 @@ impl Radio {
                     // tuned by hand: the codes join the multiplex's entry of the
                     // station list, which the server map gets (scans: scan.rs)
                     if let (Some(ch), Some(eid)) = (self.channel.clone(), self.ensemble.eid) {
-                        let codes: Vec<String> = self.tii_codes.iter().map(|c| format!("{}-{}", c.main, c.sub)).collect();
+                        let mut codes: Vec<String> = Vec::new();
+                        for c in &self.tii_codes {
+                            let code = format!("{}-{}", c.main, c.sub);
+                            let n = self.tii_count.entry(code.clone()).or_insert(0);
+                            *n += 1;
+                            if *n >= TII_CONFIRM {
+                                codes.push(code);
+                            }
+                        }
                         if self.service_list.heard(&ch, eid, self.signal.snr, &codes) {
                             self.service_list.save(&self.data_dir);
                             self.hub.broadcast_all(text(&self.service_list_json()));

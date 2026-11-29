@@ -81,6 +81,7 @@ pub enum TiiMode {
 }
 
 pub struct TiiDecoder {
+    /// Summed pair products, per block and pair (block * PAIRS + pair).
     acc: Vec<Complex32>,
     /// The same with the phase reference difference of each pair taken out
     /// (the second carrier with a phase of its own).
@@ -120,8 +121,8 @@ impl TiiDecoder {
             })
             .collect();
         TiiDecoder {
-            acc: vec![Complex32::new(0.0, 0.0); PAIRS],
-            acc_own: vec![Complex32::new(0.0, 0.0); PAIRS],
+            acc: vec![Complex32::new(0.0, 0.0); 4 * PAIRS],
+            acc_own: vec![Complex32::new(0.0, 0.0); 4 * PAIRS],
             turn,
             pair_power: vec![0.0; PAIRS],
             null_power: 0.0,
@@ -160,8 +161,8 @@ impl TiiDecoder {
             for i in 0..PAIRS {
                 let (a, b) = (null_fft[k + 2 * i], null_fft[k + 2 * i + 1]);
                 let p = a * b.conj();
-                self.acc[i] += p;
-                self.acc_own[i] += p * self.turn[j * PAIRS + i];
+                self.acc[j * PAIRS + i] += p;
+                self.acc_own[j * PAIRS + i] += p * self.turn[j * PAIRS + i];
                 self.pair_power[i] += (a.norm_sqr() + b.norm_sqr()) as f64;
             }
         }
@@ -174,8 +175,11 @@ impl TiiDecoder {
         }
         // magnitude rather than the real part: the absolute phase of a pair depends
         // on the FFT window position inside the null symbol
-        let mags: Vec<f32> = self.acc.iter().map(|c| c.norm()).collect();
-        let mags_own: Vec<f32> = self.acc_own.iter().map(|c| c.norm()).collect();
+        let summed =
+            |acc: &[Complex32]| -> Vec<f32> { (0..PAIRS).map(|i| (0..4).map(|j| acc[j * PAIRS + i]).sum::<Complex32>().norm()).collect() };
+        let (mags, mags_own) = (summed(&self.acc), summed(&self.acc_own));
+        let blocks: Vec<f32> = self.acc.iter().map(|c| c.norm()).collect();
+        let blocks_own: Vec<f32> = self.acc_own.iter().map(|c| c.norm()).collect();
         self.last_pairs = mags.iter().zip(&mags_own).map(|(a, b)| a.max(*b) / self.frames as f32).collect();
         // (per carrier, averaged over the blocks and frames)
         let n = (8 * self.frames) as f64;
@@ -183,8 +187,8 @@ impl TiiDecoder {
         let null_mean = (self.null_power / self.frames as f64) as f32;
         self.reset();
         // (a comb gives one code: the stronger of the two ways)
-        let mut codes = self.detect(&mags);
-        for c in self.detect(&mags_own) {
+        let mut codes = self.detect(&mags, &blocks);
+        for c in self.detect(&mags_own, &blocks_own) {
             match codes.iter_mut().find(|x| x.sub == c.sub) {
                 Some(x) if x.strength >= c.strength => {}
                 Some(x) => *x = c,
@@ -203,7 +207,8 @@ impl TiiDecoder {
         Some(codes)
     }
 
-    fn detect(&self, mags: &[f32]) -> Vec<TiiCode> {
+    /// `blocks`: the magnitudes of each block (block * PAIRS + pair) that `mags` sums.
+    fn detect(&self, mags: &[f32], blocks: &[f32]) -> Vec<TiiCode> {
         // noise: median of all pair magnitudes (most pairs are unused)
         let mut sorted = mags.to_vec();
         sorted.sort_by(|a, b| a.total_cmp(b));
@@ -219,7 +224,20 @@ impl TiiDecoder {
             idx.sort_by(|&a, &b| v[b].total_cmp(&v[a]));
             let fourth = v[idx[3]];
             let fifth = v[idx[4]];
-            if fourth < min_ratio * noise || fourth < min_gap * fifth.max(noise) {
+            if fourth < min_ratio * noise || fourth < min_gap * fifth.max(noise) || v[idx[0]] > SPREAD * fourth {
+                continue;
+            }
+            // (the block bringing the most of each pair, and its share)
+            let shares: Vec<(usize, f32)> = idx[..4]
+                .iter()
+                .map(|&b| {
+                    let m = [0, 1, 2, 3].map(|j| blocks[j * PAIRS + comb + 24 * b]);
+                    let (j, top) = m.iter().enumerate().fold((0, 0.0f32), |a, (j, &x)| if x > a.1 { (j, x) } else { a });
+                    (j, top / m.iter().sum::<f32>().max(1e-12))
+                })
+                .collect();
+            let apart = shares.iter().any(|a| a.1 > ONE_BLOCK && shares.iter().any(|b| b.1 > ONE_BLOCK && b.0 != a.0));
+            if apart || shares.iter().any(|s| s.1 > SPUR) {
                 continue;
             }
             let mut pattern = 0u8;
@@ -247,6 +265,26 @@ impl TiiDecoder {
         found
     }
 }
+
+/// The four carriers of a code are within this of each other (summed pair
+/// products: a power, 6 dB). Four that are not are of two transmitters of one
+/// comb: a strong code with a carrier faded and a weak carrier of another in
+/// its place made up the code of a transmitter elsewhere (one 587 km away
+/// beside a dozen within 100 km). Measured on air (one site, six codes of three
+/// multiplexes over 90 s, 2026-11-29): at most 2.9.
+const SPREAD: f32 = 4.0;
+
+/// A code's pairs repeat in the four blocks; spurs, the LO and narrow
+/// interferers of a receiver are each in one. A receiver with such in its null
+/// symbol made up codes in a third of its results from a transmitter sending
+/// no TII, each pair of them 0.86 to 1.0 of its level from one block, not the
+/// same one for all four (2026-11-29). Codes on air (four recordings, eight
+/// codes, 369 results): a block fading takes all the pairs of a code alike,
+/// never two pairs over 0.5 from different blocks, no pair over 0.88 from one.
+/// So: no code with two pairs over `ONE_BLOCK` from different blocks, or one
+/// over `SPUR`.
+const ONE_BLOCK: f32 = 0.6;
+const SPUR: f32 = 0.95;
 
 /// Power of a TII carrier over a data carrier of the same transmitter, in dB.
 /// Measured: two recordings of different networks (one transmitter, and one
@@ -350,6 +388,69 @@ mod tests {
             assert_eq!(codes.len(), 1, "own {own}: {codes:?}");
             assert_eq!((codes[0].main, codes[0].sub), (37, 6), "own {own}");
         }
+    }
+
+    /// A strong code with a carrier faded and a weak carrier of another
+    /// transmitter of its comb in its place: not the code of those four. One
+    /// whose carriers differ as much as measured on air stays.
+    #[test]
+    fn a_weak_carrier_of_another_transmitter_makes_no_code() {
+        let mut dec = TiiDecoder::new();
+        dec.mode = TiiMode::Sensitive;
+        let carriers = |main: u8| (0..8usize).filter(move |b| tii_pattern(main) & (0x80 >> b) != 0);
+        let mut mags = vec![1.0f32; PAIRS];
+        for b in carriers(9) {
+            mags[1 + 24 * b] = 30.0;
+        }
+        // (code 9 is 0011_0011: its last carrier faded, the first of another)
+        mags[1 + 24 * 7] = 1.0;
+        mags[1] = 5.0;
+        assert!(dec.detect(&mags, &even(&mags)).is_empty());
+        for (n, b) in carriers(52).enumerate() {
+            mags[2 + 24 * b] = [100.0, 290.0, 150.0, 200.0][n];
+        }
+        let codes: Vec<(u8, u8)> = dec.detect(&mags, &even(&mags)).iter().map(|c| (c.main, c.sub)).collect();
+        assert_eq!(codes, vec![(52, 2)]);
+    }
+
+    /// Pair magnitudes as four blocks of a quarter each.
+    fn even(mags: &[f32]) -> Vec<f32> {
+        (0..4).flat_map(|_| mags.iter().map(|m| m / 4.0)).collect()
+    }
+
+    /// The pairs of a comb from one block each, not the same one (spurs and
+    /// interferers of a receiver), or one of them a spur: no code. A code from
+    /// one block faded, or the same level over the four blocks: a code.
+    #[test]
+    fn pairs_from_one_block_each_make_no_code() {
+        let dec = TiiDecoder::new();
+        let mut mags = vec![1.0f32; PAIRS];
+        let carriers: Vec<usize> = (0..8).filter(|b| tii_pattern(1) & (0x80 >> b) != 0).collect();
+        for (n, &b) in carriers.iter().enumerate() {
+            mags[15 + 24 * b] = if n == 2 { 40.0 } else { 12.0 };
+        }
+        let found = |blocks: &[f32]| -> Vec<(u8, u8)> { dec.detect(&mags, blocks).iter().map(|c| (c.main, c.sub)).collect() };
+        let with = |weights: &[[f32; 4]]| -> Vec<f32> {
+            let mut blocks = even(&mags);
+            for (&b, w) in carriers.iter().zip(weights) {
+                let i = 15 + 24 * b;
+                let sum: f32 = w.iter().sum();
+                for j in 0..4 {
+                    blocks[j * PAIRS + i] = mags[i] * w[j] / sum;
+                }
+            }
+            blocks
+        };
+        assert_eq!(found(&even(&mags)), vec![(1, 15)]);
+        // a spur in block 1 on one of them
+        let spur = [1.0, 1.0, 1.0, 1.0];
+        assert!(found(&with(&[spur, spur, [0.5, 40.0, 0.5, 0.5], spur])).is_empty());
+        // two from block 0, two from block 1
+        let (b0, b1) = ([8.0, 1.0, 1.0, 1.0], [1.0, 8.0, 1.0, 1.0]);
+        assert!(found(&with(&[b0, b0, b1, b1])).is_empty());
+        // all from block 3 (the others faded)
+        let b3 = [1.0, 1.0, 1.0, 12.0];
+        assert_eq!(found(&with(&[b3, b3, b3, b3])), vec![(1, 15)]);
     }
 
     /// A code at a known carrier power over noise comes out with its own SNR.

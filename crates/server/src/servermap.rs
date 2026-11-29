@@ -1780,6 +1780,7 @@ mod tests {
             last_seen,
             snr: 12.345,
             tii: (0..20).map(|i| format!("1-{i}")).collect(),
+            tii_heard: Default::default(),
             subchannels: vec![SubchEntry { id: 1, start: 0, size: 72, protection: "EEP 3-A".into(), bitrate: 96 }],
             secondary: Vec::new(),
             data: vec![DataEntry {
