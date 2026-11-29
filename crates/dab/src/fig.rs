@@ -100,6 +100,12 @@ pub struct FigParser {
     gone: HashSet<u32>,
     /// Another EId seen once (taken over when seen again).
     pending_eid: Option<u16>,
+    /// A label (FIG 1: extension, identifier, SCIdS) received once and not
+    /// the one held: taken over when received again. A corrupted FIB that
+    /// passes its CRC (one bad FIB in 65536, every few minutes on a weak
+    /// signal) brings random letters with a few of the name left in place of
+    /// a label, never the same twice.
+    pending_label: HashMap<(u8, u32, u8), Label>,
     /// When the switching of an announcement (FIG 0/19, by cluster) was last
     /// seen: one no longer signalled ends even without the closing asw 0.
     ann_seen: HashMap<u8, u64>,
@@ -128,6 +134,21 @@ impl FigParser {
 
     fn changed(&mut self) {
         self.revision += 1;
+    }
+
+    /// Whether a received label is to be taken: it is the one held now
+    /// (`known`), or it came the same the last time.
+    fn label_heard(&mut self, key: (u8, u32, u8), l: &Label, known: bool) -> bool {
+        if known || self.pending_label.get(&key) == Some(l) {
+            self.pending_label.remove(&key);
+            return true;
+        }
+        // (made-up identifiers of corrupted FIBs must not fill the memory)
+        if self.pending_label.len() >= 1024 {
+            self.pending_label.clear();
+        }
+        self.pending_label.insert(key, l.clone());
+        false
     }
 
     /// Long (FIG 2) label of the ensemble, a service or a component.
@@ -164,6 +185,7 @@ impl FigParser {
             self.ext_labels.retain(|&(kind, id, _), _| kind == 0 || id != sid);
             self.long_labels.retain(|&(kind, id, _), _| kind == 0 || id != sid);
             self.pending_labels.retain(|&(id, _), _| id != sid);
+            self.pending_label.retain(|&(kind, id, _), _| kind == 0 || id != sid);
             self.pending_ua.retain(|&(id, _), _| id != sid);
             // a stream that makes up new services all the time must not fill the memory
             if self.gone.len() >= 4096 {
@@ -1023,7 +1045,8 @@ impl FigParser {
         match ext {
             0 => {
                 if let Some(l) = label_at(2) {
-                    if self.ensemble.label.as_ref() != Some(&l) {
+                    let known = self.ensemble.label.as_ref() == Some(&l);
+                    if self.label_heard((0, 0, 0), &l, known) && !known {
                         self.ensemble.label = Some(l);
                         self.changed();
                     }
@@ -1039,6 +1062,10 @@ impl FigParser {
                         return;
                     }
                     if self.ensemble.services.len() >= MAX_SERVICES && !self.ensemble.services.contains_key(&sid) {
+                        return;
+                    }
+                    let known = self.ensemble.services.get(&sid).and_then(|s| s.label.as_ref()) == Some(&l);
+                    if !self.label_heard((1, sid, 0), &l, known) {
                         return;
                     }
                     self.svc_seen.entry(sid).or_insert(Seen::new(self.fibs));
@@ -1067,8 +1094,11 @@ impl FigParser {
                     (u16be(body, 1) as u32, 3)
                 };
                 if let Some(l) = label_at(off) {
-                    self.pending_labels.insert((sid, scids), l);
-                    self.apply_pending();
+                    let known = self.pending_labels.get(&(sid, scids)) == Some(&l);
+                    if self.label_heard((4, sid, scids), &l, known) {
+                        self.pending_labels.insert((sid, scids), l);
+                        self.apply_pending();
+                    }
                 }
             }
             5 => {
@@ -1081,6 +1111,10 @@ impl FigParser {
                         return;
                     }
                     if self.ensemble.services.len() >= MAX_SERVICES && !self.ensemble.services.contains_key(&sid) {
+                        return;
+                    }
+                    let known = self.ensemble.services.get(&sid).and_then(|s| s.label.as_ref()) == Some(&l);
+                    if !self.label_heard((5, sid, 0), &l, known) {
                         return;
                     }
                     self.svc_seen.entry(sid).or_insert(Seen::new(self.fibs));
@@ -1408,8 +1442,58 @@ mod tests {
         assert!(!p.ensemble.services.contains_key(&0x3333));
         p.parse_fib(&svc);
         assert!(p.ensemble.services.contains_key(&0x3333));
+        // (a label counts once received twice)
+        p.parse_fib(&label);
         p.parse_fib(&label);
         assert_eq!(p.ensemble.services[&0x3333].label.as_ref().map(|l| l.text.trim()), Some("Gone"));
+    }
+
+    /// A corrupted FIB that passed its CRC: random letters in place of a label.
+    #[test]
+    fn a_label_is_taken_when_received_twice() {
+        let mut p = FigParser::new();
+        let label = |p: &FigParser, sid: u32| p.ensemble.services.get(&sid).and_then(|s| s.label.as_ref()).map(|l| l.text.clone());
+        for _ in 0..2 {
+            p.parse_fib(&fib(&[fig0_0(), fig0_2(0x1111, 1)]));
+        }
+        let good = fib(&[fig1_1(0x1111, "Radio Alfa")]);
+        p.parse_fib(&good);
+        assert_eq!(label(&p, 0x1111), None);
+        p.parse_fib(&good);
+        assert_eq!(label(&p, 0x1111).as_deref(), Some("Radio Alfa"));
+        let mut bad = fig1_1(0x1111, "Radio Alfa");
+        bad[5] = 0xE3;
+        bad[8] = 0xAB;
+        let bad = fib(&[bad]);
+        // once between good ones, again and again: never taken
+        for _ in 0..3 {
+            p.parse_fib(&bad);
+            assert_eq!(label(&p, 0x1111).as_deref(), Some("Radio Alfa"));
+            p.parse_fib(&good);
+        }
+        // a new name on air: taken the second time
+        let new = fib(&[fig1_1(0x1111, "Radio Beta")]);
+        p.parse_fib(&new);
+        assert_eq!(label(&p, 0x1111).as_deref(), Some("Radio Alfa"));
+        p.parse_fib(&new);
+        assert_eq!(label(&p, 0x1111).as_deref(), Some("Radio Beta"));
+        // a made-up SId of one corrupted FIB brings no service
+        p.parse_fib(&fib(&[fig1_1(0x7777, "Xq")]));
+        assert!(!p.ensemble.services.contains_key(&0x7777));
+        // the ensemble label as well
+        let ens = |text: &str| {
+            let mut v = vec![0x20 | 21, 0x00, 0x4D, 0x62];
+            let mut t = text.as_bytes().to_vec();
+            t.resize(16, b' ');
+            v.extend_from_slice(&t);
+            v.extend_from_slice(&[0xFF, 0x00]);
+            fib(&[v])
+        };
+        p.parse_fib(&ens("Mux Test"));
+        assert!(p.ensemble.label.is_none());
+        p.parse_fib(&ens("Mux Test"));
+        p.parse_fib(&ens("Mux T\u{7f}st"));
+        assert_eq!(p.ensemble.label.as_ref().map(|l| l.text.as_str()), Some("Mux Test"));
     }
 
     #[test]
