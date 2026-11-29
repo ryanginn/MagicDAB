@@ -162,16 +162,13 @@ pub enum DeviceConfig {
     },
     /// No tuner: only channels mapped to ETI / EDI streams.
     None,
-    /// HackRF One: receive only, its amplifier always off, fixed LNA and VGA
-    /// gains (hackrf.rs); `serial` empty for the first one.
+    /// HackRF One: receive only, its amplifier always off, LNA and VGA set
+    /// by the gain mode (hackrf.rs); `serial` empty for the first one. (The
+    /// fixed `lna` and `vga` of before 0.3.59 are ignored.)
     #[serde(rename = "hackrf")]
     HackRf {
         #[serde(default)]
         serial: String,
-        #[serde(default = "default_lna")]
-        lna: u32,
-        #[serde(default = "default_vga")]
-        vga: u32,
     },
     /// DTR-100 / C100 USB DAB dongle (16c0:05dc): demodulates by itself, one
     /// sub-channel at a time; no samples (the server drives it, see `dtr100`).
@@ -198,14 +195,6 @@ pub const DEFAULT_BANDWIDTH: u32 = 1_600_000;
 
 fn default_bandwidth() -> u32 {
     DEFAULT_BANDWIDTH
-}
-
-fn default_lna() -> u32 {
-    16
-}
-
-fn default_vga() -> u32 {
-    30
 }
 
 impl Default for DeviceConfig {
@@ -236,7 +225,7 @@ pub fn open(config: &DeviceConfig) -> Box<dyn InputDevice> {
         DeviceConfig::RawFile { path, looping } => Box::new(rawfile::RawFile::new(path.clone(), *looping)),
         DeviceConfig::None => Box::new(NoDevice),
         DeviceConfig::Dtr100 => Box::new(HardwareReceiver),
-        DeviceConfig::HackRf { serial, lna, vga } => Box::new(hackrf::HackRf::new(serial.clone(), *lna, *vga)),
+        DeviceConfig::HackRf { serial } => Box::new(hackrf::HackRf::new(serial.clone())),
         DeviceConfig::Soapy { args, bias_tee } => Box::new(soapysdr::SoapySdr::new(args.clone(), *bias_tee)),
     }
 }

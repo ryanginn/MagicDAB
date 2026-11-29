@@ -421,7 +421,7 @@ export const sv = {
   station_fixed: "Den här mottagaren stannar på en station",
   set_hackrf_serial: "Serienummer",
   set_hackrf_serial_hint: "Tomt: den första HackRF; slutet av numret räcker",
-  set_hackrf_hint: "Bara mottagning, RF-förstärkaren alltid av. Fasta förstärkningar: sänk dem när signalen är stark.",
+  set_hackrf_hint: "Endast mottagning, RF-förstärkaren alltid av. LNA och VGA följer förstärkningsläget (kortet Förstärkning): mjukvaru-AGC eller manuellt.",
   set_card_lock: "Fast kanal och station",
   set_lock_note: "Mottagaren stannar på den här kanalen eller stationen (t.ex. en vars ström en annan multiplex tar): ingen ställer om den, skanningar är avstängda.",
   set_lock_channel: "Fast kanal",

@@ -1,16 +1,20 @@
 //! HackRF One input via libhackrf loaded at runtime. Receive only: the
 //! transmit functions of the library are not even looked up. The RF
 //! amplifier is switched off at every start and nothing here can switch it
-//! on (it is meant for faint signals and takes damage from strong ones);
-//! the LNA (0–40 dB, steps of 8) and VGA (0–62 dB, steps of 2) gains are
-//! fixed by the settings. 2.048 MS/s, a 1.75 MHz baseband filter.
+//! on (it is meant for faint signals and takes damage from strong ones).
+//! The LNA (0–40 dB, steps of 8) and VGA (0–62 dB, steps of 2) gains follow
+//! a table of their sum in 2 dB steps, which the software AGC and the
+//! server's per-channel gain optimiser walk as with an RTL-SDR (or a manual
+//! gain picks). 2.048 MS/s, a 1.75 MHz baseband filter.
 
+use crate::agc::{default_gain_index, next_index, room_db, Level, SoftAgc};
 use crate::{DeviceStatus, GainMode, InputDevice, SampleCallback, SAMPLE_RATE};
 use libloading::{Library, Symbol};
 use num_complex::Complex32;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 type Dev = *mut c_void;
 
@@ -112,10 +116,31 @@ fn error(api: &Api, what: &str, r: c_int) -> String {
     format!("{what}: {name} ({r})")
 }
 
-/// The gains the HackRF can set: LNA 0–40 dB in steps of 8, VGA 0–62 dB in
-/// steps of 2 (rounded down).
-pub fn gains(lna: u32, vga: u32) -> (u32, u32) {
-    (lna.min(40) / 8 * 8, vga.min(62) / 2 * 2)
+/// A step of the gain table: the LNA and VGA gains (dB).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub lna: u32,
+    pub vga: u32,
+}
+
+impl Step {
+    pub fn db(&self) -> f32 {
+        (self.lna + self.vga) as f32
+    }
+}
+
+/// The gains the AGC and a manual gain choose from: every 2 dB of the sum,
+/// 0 to 102 dB, the LNA about half of it in its steps of 8 (up to 40), the
+/// VGA the rest (up to 62). The LNA comes early for the noise figure, the
+/// VGA makes the small steps.
+pub fn gain_table() -> Vec<Step> {
+    (0..=51u32)
+        .map(|k| {
+            let sum = 2 * k;
+            let lna = ((sum / 2 + 4) / 8 * 8).min(40).max(sum.saturating_sub(62).div_ceil(8) * 8);
+            Step { lna, vga: sum - lna }
+        })
+        .collect()
 }
 
 /// Signed 8 bit I/Q (HackRF) to complex floats, without the DC offset of the
@@ -141,9 +166,44 @@ impl Converter {
 }
 
 struct Shared {
+    dev: DevPtr,
     callback: SampleCallback,
     converter: Mutex<(Converter, Vec<Complex32>)>,
+    /// Control calls one at a time (the gain thread runs beside a retune),
+    /// with the step set now (`None`: not known, both gains are set again).
+    ctrl: Mutex<Option<Step>>,
+    agc: Mutex<SoftAgc>,
+    table: Vec<Step>,
+    gain_index: AtomicUsize,
+    gain_ceiling: AtomicUsize,
+    /// Asked for by the AGC in the receive callback, set by the gain thread
+    /// (a control transfer from libhackrf's transfer thread could wait on itself).
+    gain_request: AtomicUsize,
+    software_agc: AtomicBool,
     stop: AtomicBool,
+    level: Level,
+}
+
+impl Shared {
+    fn set_gain_index(&self, api: &Api, i: usize) {
+        let Some(&step) = self.table.get(i) else { return };
+        let mut set = self.ctrl.lock().unwrap();
+        let dev = self.dev.0;
+        let lna_changes = set.is_none_or(|c| c.lna != step.lna);
+        let vga_changes = set.is_none_or(|c| c.vga != step.vga);
+        let lna_ok = || !lna_changes || unsafe { (api.set_lna)(dev, step.lna) } == 0;
+        let vga_ok = || !vga_changes || unsafe { (api.set_vga)(dev, step.vga) } == 0;
+        // (the gain that goes down first: no moment with both up, which could clip)
+        let ok = if set.is_some_and(|c| step.lna < c.lna) { lna_ok() && vga_ok() } else { vga_ok() && lna_ok() };
+        if ok {
+            *set = Some(step);
+            self.gain_index.store(i, Ordering::Relaxed);
+            log::debug!("HackRF: LNA {} dB, VGA {} dB", step.lna, step.vga);
+        } else {
+            *set = None;
+            log::warn!("HackRF: cannot set LNA {} dB, VGA {} dB", step.lna, step.vga);
+        }
+    }
 }
 
 unsafe extern "C" fn rx_cb(t: *mut Transfer) -> c_int {
@@ -157,18 +217,55 @@ unsafe extern "C" fn rx_cb(t: *mut Transfer) -> c_int {
     let (conv, samples) = &mut *g;
     conv.convert(data, samples);
     (sh.callback)(samples);
+    agc_step(sh, samples);
     0
+}
+
+fn agc_step(sh: &Shared, samples: &[Complex32]) {
+    let i = sh.gain_index.load(Ordering::Relaxed);
+    let up_ratio = match (sh.table.get(i), sh.table.get(i + 1)) {
+        (Some(a), Some(b)) => 10f32.powf((b.db() - a.db()) / 10.0),
+        _ => 1.0,
+    };
+    let mut agc = sh.agc.lock().unwrap();
+    agc.feed_cf32(samples);
+    let windows = agc.windows;
+    let action = agc.evaluate(up_ratio);
+    if agc.windows != windows {
+        sh.level.evaluated(i, agc.mean_power);
+    }
+    drop(agc);
+    if sh.software_agc.load(Ordering::Relaxed) {
+        let ceiling = sh.gain_ceiling.load(Ordering::Relaxed);
+        if let Some(n) = next_index(action, i, ceiling, sh.table.len()) {
+            sh.gain_request.store(n, Ordering::Relaxed);
+        }
+    }
+}
+
+fn gain_thread(sh: Arc<Shared>) {
+    let Ok(api) = api() else { return };
+    while !sh.stop.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        let n = sh.gain_request.swap(usize::MAX, Ordering::Relaxed);
+        if n != usize::MAX && sh.software_agc.load(Ordering::Relaxed) && n != sh.gain_index.load(Ordering::Relaxed) {
+            sh.set_gain_index(api, n);
+        }
+    }
 }
 
 struct DevPtr(Dev);
 unsafe impl Send for DevPtr {}
+unsafe impl Sync for DevPtr {}
 
 pub struct HackRf {
     serial: String,
-    lna: u32,
-    vga: u32,
     dev: Option<DevPtr>,
-    shared: Option<*const Shared>,
+    /// Lives until the device is closed: libhackrf's callback gets a pointer to it.
+    shared: Option<Arc<Shared>>,
+    gain_thread: Option<JoinHandle<()>>,
+    ceiling: Option<usize>,
+    mode: GainMode,
     frequency: u32,
     error: Option<String>,
     name: String,
@@ -178,9 +275,18 @@ unsafe impl Send for HackRf {}
 
 impl HackRf {
     /// `serial`: of the HackRF to open (the end of it is enough), empty for the first one.
-    pub fn new(serial: String, lna: u32, vga: u32) -> Self {
-        let (lna, vga) = gains(lna, vga);
-        HackRf { serial, lna, vga, dev: None, shared: None, frequency: 0, error: None, name: String::new() }
+    pub fn new(serial: String) -> Self {
+        HackRf {
+            serial,
+            dev: None,
+            shared: None,
+            gain_thread: None,
+            ceiling: None,
+            mode: GainMode::Software,
+            frequency: 0,
+            error: None,
+            name: String::new(),
+        }
     }
 
     fn open(&mut self, frequency: u32, callback: SampleCallback) -> Result<(), String> {
@@ -207,38 +313,80 @@ impl HackRf {
                 return Err(error(api, "hackrf_set_sample_rate", r));
             }
             (api.set_bw)(dev, (api.compute_bw)(1_750_000));
-            (api.set_lna)(dev, self.lna);
-            (api.set_vga)(dev, self.vga);
             let r = (api.set_freq)(dev, frequency as u64);
             if r != 0 {
                 return Err(error(api, "hackrf_set_freq", r));
             }
         }
-        let shared = Box::into_raw(Box::new(Shared {
+        let table = gain_table();
+        let tenths: Vec<i32> = table.iter().map(|s| (s.db() * 10.0).round() as i32).collect();
+        let start = default_gain_index(&tenths);
+        let ceiling = self.ceiling.unwrap_or(start).min(table.len() - 1);
+        let shared = Arc::new(Shared {
+            dev: DevPtr(dev),
             callback,
             converter: Mutex::new((Converter { dc: Complex32::new(0.0, 0.0) }, Vec::new())),
+            ctrl: Mutex::new(None),
+            agc: Mutex::new(SoftAgc::new()),
+            table,
+            gain_index: AtomicUsize::new(start.min(ceiling)),
+            gain_ceiling: AtomicUsize::new(ceiling),
+            gain_request: AtomicUsize::new(usize::MAX),
+            software_agc: AtomicBool::new(true),
             stop: AtomicBool::new(false),
-        }));
-        self.shared = Some(shared);
-        let r = unsafe { (api.start_rx)(dev, rx_cb, shared as *mut c_void) };
+            level: Level::default(),
+        });
+        self.shared = Some(shared.clone());
+        self.frequency = frequency;
+        self.apply_gain();
+        let r = unsafe { (api.start_rx)(dev, rx_cb, Arc::as_ptr(&shared) as *mut c_void) };
         if r != 0 {
             return Err(error(api, "hackrf_start_rx", r));
         }
-        self.frequency = frequency;
+        let sh = shared.clone();
+        self.gain_thread = std::thread::Builder::new().name("hackrf-gain".into()).spawn(move || gain_thread(sh)).ok();
         self.name = if self.serial.trim().is_empty() { "HackRF One".into() } else { format!("HackRF One {}", self.serial.trim()) };
-        log::info!("HackRF: receiving at {} kHz, LNA {} dB, VGA {} dB, amplifier off", frequency / 1000, self.lna, self.vga);
+        let step = shared.table[shared.gain_index.load(Ordering::Relaxed)];
+        log::info!("HackRF: receiving at {} kHz, amplifier off, LNA {} dB, VGA {} dB", frequency / 1000, step.lna, step.vga);
         Ok(())
+    }
+
+    fn apply_gain(&self) {
+        let (Some(sh), Ok(api)) = (&self.shared, api()) else { return };
+        match &self.mode {
+            // (it has no AGC of its own: the software one)
+            GainMode::Software | GainMode::Hardware => {
+                sh.software_agc.store(true, Ordering::Relaxed);
+                let i = sh.gain_index.load(Ordering::Relaxed).min(sh.gain_ceiling.load(Ordering::Relaxed));
+                sh.set_gain_index(api, i);
+            }
+            GainMode::Manual { index } => {
+                sh.software_agc.store(false, Ordering::Relaxed);
+                sh.set_gain_index(api, (*index).min(sh.table.len() - 1));
+            }
+        }
     }
 }
 
 impl InputDevice for HackRf {
     fn status(&self) -> DeviceStatus {
+        let (gains, gi, level) = match &self.shared {
+            Some(sh) => (sh.table.iter().map(Step::db).collect::<Vec<_>>(), Some(sh.gain_index.load(Ordering::Relaxed)), sh.level.load()),
+            None => (Vec::new(), None, None),
+        };
+        let gain_db = gi.and_then(|i| gains.get(i).copied());
+        let rf_level = level.and_then(|(i, power)| gains.get(i).map(|&g| crate::estimate_rf_level(g, power)));
+        let gain_room = level.filter(|&(i, _)| Some(i) == gi).map(|(_, power)| room_db(power));
         DeviceStatus {
             kind: "hackrf".into(),
             name: self.name.clone(),
             connected: self.dev.is_some(),
             frequency: self.frequency,
-            gain_db: self.dev.as_ref().map(|_| (self.lna + self.vga) as f32),
+            gain_db: gain_db.filter(|_| self.dev.is_some()),
+            gain_index: gi,
+            gains,
+            rf_level,
+            gain_room,
             error: self.error.clone(),
             // (without the serial number of the name)
             model: Some("HackRF One".into()),
@@ -262,19 +410,27 @@ impl InputDevice for HackRf {
     }
 
     fn tune(&mut self, frequency: u32) -> Result<(), String> {
-        let (Some(dev), Ok(api)) = (&self.dev, api()) else { return Err("device not open".into()) };
-        let r = unsafe { (api.set_freq)(dev.0, frequency as u64) };
+        let (Some(dev), Some(sh), Ok(api)) = (&self.dev, &self.shared, api()) else { return Err("device not open".into()) };
+        let r = {
+            let _g = sh.ctrl.lock().unwrap();
+            unsafe { (api.set_freq)(dev.0, frequency as u64) }
+        };
         if r != 0 {
             return Err(error(api, "hackrf_set_freq", r));
         }
+        sh.level.restart();
         self.frequency = frequency;
         Ok(())
     }
 
     fn stop(&mut self) {
         let Ok(api) = api() else { return };
-        if let Some(sh) = self.shared {
-            unsafe { (*sh).stop.store(true, Ordering::Relaxed) };
+        if let Some(sh) = &self.shared {
+            sh.stop.store(true, Ordering::Relaxed);
+        }
+        // (no control call of it while the device closes)
+        if let Some(t) = self.gain_thread.take() {
+            let _ = t.join();
         }
         if let Some(dev) = self.dev.take() {
             unsafe {
@@ -283,13 +439,26 @@ impl InputDevice for HackRf {
             }
         }
         // (the callback runs no more once the device is closed)
-        if let Some(sh) = self.shared.take() {
-            drop(unsafe { Box::from_raw(sh as *mut Shared) });
-        }
+        self.shared = None;
     }
 
-    /// The gains are fixed (Settings > Receiver): no AGC.
-    fn set_gain_mode(&mut self, _mode: GainMode) {}
+    fn set_gain_mode(&mut self, mode: GainMode) {
+        self.mode = mode;
+        self.apply_gain();
+    }
+
+    fn set_gain_ceiling(&mut self, index: Option<usize>, jump: bool) {
+        self.ceiling = index;
+        let (Some(sh), Ok(api)) = (&self.shared, api()) else { return };
+        let tenths: Vec<i32> = sh.table.iter().map(|s| (s.db() * 10.0).round() as i32).collect();
+        let c = index.unwrap_or_else(|| default_gain_index(&tenths)).min(sh.table.len() - 1);
+        sh.gain_ceiling.store(c, Ordering::Relaxed);
+        let i = sh.gain_index.load(Ordering::Relaxed);
+        if sh.software_agc.load(Ordering::Relaxed) && (i > c || (jump && i != c)) {
+            sh.gain_request.store(usize::MAX, Ordering::Relaxed);
+            sh.set_gain_index(api, c);
+        }
+    }
 }
 
 impl Drop for HackRf {
@@ -303,10 +472,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gains_the_hackrf_can_set() {
-        assert_eq!(gains(16, 30), (16, 30));
-        assert_eq!(gains(17, 31), (16, 30));
-        assert_eq!(gains(99, 99), (40, 62));
+    fn a_gain_table_the_hackrf_can_set() {
+        let t = gain_table();
+        assert_eq!(t.len(), 52);
+        assert_eq!(t[0], Step { lna: 0, vga: 0 });
+        assert_eq!(t[51], Step { lna: 40, vga: 62 });
+        for (k, s) in t.iter().enumerate() {
+            // every 2 dB of the sum, gains it has, the LNA never going down
+            assert_eq!(s.lna + s.vga, 2 * k as u32);
+            assert!(s.lna % 8 == 0 && s.lna <= 40 && s.vga % 2 == 0 && s.vga <= 62, "{s:?}");
+            if k > 0 {
+                assert!(s.lna >= t[k - 1].lna);
+            }
+        }
+        // the start of the AGC (about 40 dB)
+        let tenths: Vec<i32> = t.iter().map(|s| (s.db() * 10.0).round() as i32).collect();
+        assert_eq!(t[default_gain_index(&tenths)], Step { lna: 24, vga: 16 });
     }
 
     #[test]

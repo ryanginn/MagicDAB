@@ -421,7 +421,7 @@ export const hr = {
   station_fixed: "Ovaj prijamnik ostaje na jednoj postaji",
   set_hackrf_serial: "Serijski broj",
   set_hackrf_serial_hint: "Prazno: prvi HackRF; dovoljan je kraj broja",
-  set_hackrf_hint: "Samo prijam, RF pojačalo uvijek isključeno. Fiksna pojačanja: smanjite ih kad je signal jak.",
+  set_hackrf_hint: "Samo prijam, RF pojačalo uvijek isključeno. LNA i VGA prate način pojačanja (kartica Pojačanje): softverski AGC ili ručno.",
   set_card_lock: "Fiksni kanal i postaja",
   set_lock_note: "Prijamnik ostaje na ovom kanalu ili postaji (npr. onoj čiji stream uzima drugi multipleks): nitko ga ne preugađa, skeniranja su isključena.",
   set_lock_channel: "Fiksni kanal",

@@ -421,7 +421,7 @@ export const nl = {
   station_fixed: "Deze ontvanger blijft op één station",
   set_hackrf_serial: "Serienummer",
   set_hackrf_serial_hint: "Leeg: de eerste HackRF; het einde van het nummer is genoeg",
-  set_hackrf_hint: "Alleen ontvangen, de RF-versterker altijd uit. Vaste versterking: verlaag die als het signaal sterk is.",
+  set_hackrf_hint: "Alleen ontvangst, de RF-versterker altijd uit. LNA en VGA volgen de versterkingsmodus (kaart Versterking): software-AGC of handmatig.",
   set_card_lock: "Vast kanaal en station",
   set_lock_note: "De ontvanger blijft op dit kanaal of station (bijv. een waarvan een andere multiplex de stream overneemt): niemand duwt het weg, scans staan uit.",
   set_lock_channel: "Vast kanaal",

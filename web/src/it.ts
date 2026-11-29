@@ -421,7 +421,7 @@ export const it = {
   station_fixed: "Questo ricevitore resta su una stazione",
   set_hackrf_serial: "Numero di serie",
   set_hackrf_serial_hint: "Vuoto: il primo HackRF; basta la fine del numero",
-  set_hackrf_hint: "Solo ricezione, l'amplificatore RF sempre spento. Guadagni fissi: abbassali quando il segnale è forte.",
+  set_hackrf_hint: "Solo ricezione, l’amplificatore RF sempre spento. LNA e VGA seguono la modalità di guadagno (scheda Guadagno): AGC software o manuale.",
   set_card_lock: "Canale e stazione fissi",
   set_lock_note: "Il ricevitore resta su questo canale o stazione (es. una il cui stream è preso da un altro multiplex): nessuno lo sposta, le scansioni sono spente.",
   set_lock_channel: "Canale fisso",

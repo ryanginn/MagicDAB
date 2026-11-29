@@ -421,7 +421,7 @@ export const es = {
   station_fixed: "Este receptor se queda en una emisora",
   set_hackrf_serial: "Número de serie",
   set_hackrf_serial_hint: "Vacío: el primer HackRF; basta con el final del número",
-  set_hackrf_hint: "Solo recepción, el amplificador RF siempre apagado. Ganancias fijas: bájalas cuando la señal sea fuerte.",
+  set_hackrf_hint: "Solo recepción, el amplificador de RF siempre apagado. LNA y VGA siguen el modo de ganancia (tarjeta Ganancia): AGC por software o manual.",
   set_card_lock: "Canal y emisora fijos",
   set_lock_note: "El receptor se queda en este canal o emisora (p. ej. una cuyo stream toma otro múltiplex): nadie lo cambia, las exploraciones están apagadas.",
   set_lock_channel: "Canal fijo",

@@ -421,7 +421,7 @@ export const da = {
   station_fixed: "Denne modtager bliver på én station",
   set_hackrf_serial: "Serienummer",
   set_hackrf_serial_hint: "Tom: den første HackRF; slutningen af nummeret er nok",
-  set_hackrf_hint: "Kun modtagelse, RF-forstærkeren altid slukket. Faste forstærkninger: sænk dem, når signalet er stærkt.",
+  set_hackrf_hint: "Kun modtagelse, RF-forstærkeren altid slukket. LNA og VGA følger forstærkningstilstanden (kortet Forstærkning): software-AGC eller manuelt.",
   set_card_lock: "Fast kanal og station",
   set_lock_note: "Modtageren bliver på denne kanal eller station (f.eks. en, hvis stream en anden multiplex tager): ingen stiller den væk, scanninger er slået fra.",
   set_lock_channel: "Fast kanal",

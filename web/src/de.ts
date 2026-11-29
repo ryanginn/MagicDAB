@@ -409,7 +409,7 @@ export const de = {
   station_fixed: "Dieser Empfänger bleibt auf einem Sender.",
   set_hackrf_serial: "Seriennummer",
   set_hackrf_serial_hint: "Leer: erster HackRF; das Ende der Seriennummer reicht aus.",
-  set_hackrf_hint: "Nur Empfang, der HF-Verstärker bleibt immer ausgeschaltet. Feste Verstärkungswerte: Bei starkem Signal verringern.",
+  set_hackrf_hint: "Nur Empfang, der HF-Verstärker immer aus. LNA und VGA folgen dem Verstärkungsmodus (Karte Verstärkung): Software-AGC oder manuell.",
   set_card_lock: "Fester Kanal und Sender",
   set_lock_note: "Der Empfänger bleibt auf diesem Kanal oder Sender (z. B. wenn dessen Datenstrom einen anderen Multiplex übernimmt): Niemand kann ihn umstimmen, Scans sind ausgeschaltet.",
   set_lock_channel: "Fester Kanal",

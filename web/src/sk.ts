@@ -421,7 +421,7 @@ export const sk = {
   station_fixed: "Tento prijímač zostáva na jednej stanici",
   set_hackrf_serial: "Sériové číslo",
   set_hackrf_serial_hint: "Prázdne: prvý HackRF; stačí koniec čísla",
-  set_hackrf_hint: "Len príjem, RF zosilňovač vždy vypnutý. Pevné zisky: pri silnom signáli ich znížte.",
+  set_hackrf_hint: "Iba príjem, VF zosilňovač vždy vypnutý. LNA a VGA sa riadia režimom zisku (karta Zisk): softvérové AGC alebo ručne.",
   set_card_lock: "Pevný kanál a stanica",
   set_lock_note: "Prijímač zostáva na tomto kanáli alebo stanici (napr. tej, ktorej stream berie iný multiplex): nikto ho nepreladí, skeny sú vypnuté.",
   set_lock_channel: "Pevný kanál",

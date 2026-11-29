@@ -421,7 +421,7 @@ export const fr = {
   station_fixed: "Ce récepteur reste sur une seule station",
   set_hackrf_serial: "Numéro de série",
   set_hackrf_serial_hint: "Vide : le premier HackRF ; la fin du numéro suffit",
-  set_hackrf_hint: "Réception uniquement, l'amplificateur RF toujours coupé. Gains fixes : baissez-les quand le signal est fort.",
+  set_hackrf_hint: "Réception seule, l’amplificateur RF toujours coupé. LNA et VGA suivent le mode de gain (carte Gain) : AGC logiciel ou manuel.",
   set_card_lock: "Canal et station fixes",
   set_lock_note: "Le récepteur reste sur ce canal ou cette station (p. ex. une dont un autre multiplex reprend le flux) : personne ne peut changer de canal, les scans sont désactivés.",
   set_lock_channel: "Canal fixe",

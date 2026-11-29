@@ -554,7 +554,7 @@ function Receiver() {
               else if (type === 'rtlSdr') setDev({ type, index: 0, ppm: 0, bias_tee: false })
               else if (type === 'rtlTcp') setDev({ type, host: '127.0.0.1', port: 1234 })
               else if (type === 'rawFile') setDev({ type, path: '', looping: true })
-              else if (type === 'hackrf') setDev({ type, serial: '', lna: 16, vga: 30 })
+              else if (type === 'hackrf') setDev({ type, serial: '' })
               else if (type === 'soapy') setDev({ type, args: soapyDevices[0]?.args ?? 'driver=sdrplay', bias_tee: false })
               else setDev({ type })
             }}
@@ -598,25 +598,7 @@ function Receiver() {
             <Row label={t('set_hackrf_serial')} hint={t('set_hackrf_serial_hint')}>
               <input type="text" value={dev.serial ?? ''} onChange={(e) => setDev({ ...dev, serial: e.target.value.trim() })} />
             </Row>
-            <Row label="LNA" hint={t('set_hackrf_hint')}>
-              <div className="set-inline">
-                <select value={dev.lna ?? 16} onChange={(e) => setDev({ ...dev, lna: parseInt(e.target.value) })}>
-                  {[0, 8, 16, 24, 32, 40].map((g) => (
-                    <option key={g} value={g}>
-                      {g} dB
-                    </option>
-                  ))}
-                </select>
-                VGA
-                <select value={dev.vga ?? 30} onChange={(e) => setDev({ ...dev, vga: parseInt(e.target.value) })}>
-                  {Array.from({ length: 32 }, (_, i) => i * 2).map((g) => (
-                    <option key={g} value={g}>
-                      {g} dB
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </Row>
+            <div className="hint">{t('set_hackrf_hint')}</div>
           </>
         )}
         {dev.type === 'soapy' && (
@@ -794,7 +776,8 @@ function Gain() {
           value={gain.mode}
           options={[
             ['software', t('gain_software')],
-            ['hardware', t('gain_hardware')],
+            // (a HackRF has no AGC of its own)
+            ...(state?.device.kind === 'hackrf' ? [] : [['hardware', t('gain_hardware')] as [string, string]]),
             ['manual', t('gain_manual')],
           ]}
           onChange={(mode) => apply(mode === 'manual' ? { mode, index: state?.device.gainIndex ?? Math.floor(gains.length / 2) } : { mode })}
