@@ -223,7 +223,8 @@ async fn main() {
                 if args_s.is_some() {
                     i += 1;
                 }
-                device = Some(magicdab_sdr::DeviceConfig::Soapy { args: args_s.unwrap_or_default(), bias_tee: false, antenna: String::new() });
+                device =
+                    Some(magicdab_sdr::DeviceConfig::Soapy { args: args_s.unwrap_or_default(), bias_tee: false, antenna: String::new() });
             }
             // (the fixed gains of before 0.3.59: the AGC or a manual gain sets them now)
             "--lna" | "--vga" => {

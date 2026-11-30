@@ -71,10 +71,11 @@ impl Radio {
                     };
                     // (only the antenna: switched on the open receiver if it can)
                     let antenna_only = match (&self.settings.device, &d) {
-                        (
-                            DeviceConfig::Soapy { args: a, bias_tee: b, antenna: was },
-                            DeviceConfig::Soapy { args, bias_tee, antenna },
-                        ) if (a, b) == (args, bias_tee) && was != antenna => Some(antenna.clone()),
+                        (DeviceConfig::Soapy { args: a, bias_tee: b, antenna: was }, DeviceConfig::Soapy { args, bias_tee, antenna })
+                            if (a, b) == (args, bias_tee) && was != antenna =>
+                        {
+                            Some(antenna.clone())
+                        }
                         _ => None,
                     };
                     if d != self.settings.device {
