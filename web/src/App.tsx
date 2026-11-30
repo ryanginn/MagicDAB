@@ -251,6 +251,19 @@ function DeviceBanner() {
   const t = useT()
   const p = useStore((s) => s.state?.deviceProblem)
   const w = useStore((s) => s.state?.device?.warning)
+  const admin = useStore((s) => s.admin)
+  // (a SoapySDR driver took the program down: the admin may try it again)
+  if (p === 'held')
+    return (
+      <div className="banner">
+        {t('dev_problem_held')}{' '}
+        {admin && (
+          <button className="btn" onClick={() => send({ type: 'deviceRetry' })}>
+            {t('dev_retry')}
+          </button>
+        )}
+      </div>
+    )
   if (p) return <div className="banner">{t(`dev_problem_${p}`)}</div>
   if (w) return <div className="banner">{t(`dev_warning_${w}`)}</div>
   return null

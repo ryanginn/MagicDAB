@@ -72,6 +72,16 @@ Install SoapySDR with the module of the receiver, e.g. through
 [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/) or radioconda,
 so that `SoapySDR.dll` is on the PATH; for an SDRplay also the SDRplay API.
 
+## A driver that crashes
+
+A SoapySDR module is native code: when it crashes (reported on Windows: an
+SDRplay with the SDRplay API service not running), MagicDAB goes down with it.
+MagicDAB marks the search for receivers, the opening and the closing in
+`data/soapysdr-guard`. Found at the next start, SoapySDR is held: no search,
+the receiver of the settings is not opened, and the page says so, with **Try
+again** for the admin (choosing a SoapySDR receiver in Settings > Receiver
+tries again too). Start the SDRplay API service (or fix the driver) first.
+
 ## Limits
 
 - 2.048 MS/s is needed exactly: a receiver that cannot do it (e.g. an Airspy

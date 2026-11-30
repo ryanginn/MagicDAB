@@ -857,6 +857,8 @@ export const es = {
   dev_problem_unzip: "La biblioteca RTL-SDR no está junto al programa: descomprime todo el zip e inicia MagicDAB desde allí.",
   dev_problem_library: "No se puede cargar la biblioteca RTL-SDR (detalles en el registro).",
   dev_problem_other: "El dispositivo de entrada no funciona (detalles en el registro).",
+  dev_problem_held: "El receptor SoapySDR cerró MagicDAB la última vez (su controlador falló; SDRplay: ¿está en marcha el servicio SDRplay API?). Ahora no se abre solo.",
+  dev_retry: "Reintentar",
   dev_warning_v4_library: "La biblioteca RTL-SDR es demasiado antigua para el RTL-SDR Blog V4: sintoniza frecuencias equivocadas y el lápiz no oye nada. Usa librtlsdr 2.0.1 o posterior (los paquetes de MagicDAB la incluyen).",
   scan_no_device: "Sin exploración: el sintonizador no funciona.",
   setup_dev_dtr100: "DTR-100 (dongle DAB USB)",

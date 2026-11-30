@@ -379,6 +379,10 @@ impl Radio {
         self.server_map.configure(crate::servermap::Target::from_settings(&self.settings), s.get("serverMap").is_some());
         self.store.save(&self.settings);
         if device_changed {
+            // (a SoapySDR receiver chosen: tried again, also after its driver crashed)
+            if matches!(self.settings.device, DeviceConfig::Soapy { .. }) {
+                magicdab_sdr::soapysdr::guard::release();
+            }
             self.reopen_device();
         }
         // side slots the settings no longer allow (own multiplexes off, a map changed)

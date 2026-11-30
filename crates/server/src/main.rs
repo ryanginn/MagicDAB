@@ -332,6 +332,8 @@ async fn main() {
     embed::init(base_path.as_deref());
     api::init(&data_dir);
     access::start(&data_dir);
+    // (a SoapySDR driver that took the program down: not used again by itself)
+    magicdab_sdr::soapysdr::guard::init(&data_dir);
 
     // after an update the old program may still hold the port (and the tuners)
     // for a moment: wait for it before opening the devices

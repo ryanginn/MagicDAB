@@ -538,6 +538,15 @@ impl Radio {
                 }
                 self.hub.send(client, text(&json!({"type": "apiTokens", "tokens": crate::api::list_json(), "created": created})));
             }
+            // SoapySDR held after its driver took the program down: the admin tries again
+            "deviceRetry" => {
+                if !self.hub.is_admin(client) || magicdab_sdr::soapysdr::guard::held().is_none() {
+                    return;
+                }
+                log::info!("client {client} ({}) tries SoapySDR again", self.client_ip(client));
+                magicdab_sdr::soapysdr::guard::release();
+                self.reopen_device();
+            }
             "antenna" => {
                 // (like the FM antenna: whoever may tune; kept in the settings)
                 if !can_tune(&self.hub, &self.settings, client) {

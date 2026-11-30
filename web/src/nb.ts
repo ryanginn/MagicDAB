@@ -857,6 +857,8 @@ export const nb = {
   dev_problem_unzip: "RTL-SDR-biblioteket ligger ikke ved programmet: pakk ut hele zip-filen og start MagicDAB derfra.",
   dev_problem_library: "RTL-SDR-biblioteket kan ikke lastes (detaljer i loggen).",
   dev_problem_other: "Inngangsenheten virker ikke (detaljer i loggen).",
+  dev_problem_held: "SoapySDR-mottakeren lukket MagicDAB forrige gang (driveren krasjet; SDRplay: kjører SDRplay API-tjenesten?). Den åpnes ikke av seg selv nå.",
+  dev_retry: "Prøv igjen",
   dev_warning_v4_library: "RTL-SDR-biblioteket er for gammelt for RTL-SDR Blog V4: det stiller inn feil frekvenser og pinnen hører ingenting. Bruk librtlsdr 2.0.1 eller nyere (MagicDAB-pakkene har det med).",
   scan_no_device: "Ingen skanning: tuneren virker ikke.",
   setup_dev_dtr100: "DTR-100 (USB DAB-dongle)",

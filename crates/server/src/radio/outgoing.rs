@@ -527,6 +527,8 @@ fn device_problem(e: &str) -> &'static str {
         "unzip"
     } else if e.contains("librtlsdr not found") {
         "library"
+    } else if e.starts_with("SoapySDR held") {
+        "held"
     } else {
         "other"
     }

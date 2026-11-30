@@ -857,6 +857,8 @@ export const hr = {
   dev_problem_unzip: "RTL-SDR biblioteka nije pokraj programa: raspakirajte cijeli zip i pokrenite MagicDAB odande.",
   dev_problem_library: "RTL-SDR biblioteku nije moguće učitati (pojedinosti u zapisniku).",
   dev_problem_other: "Ulazni uređaj ne radi (pojedinosti u zapisniku).",
+  dev_problem_held: "SoapySDR prijamnik je prošli put zatvorio MagicDAB (upravljački program se srušio; SDRplay: radi li usluga SDRplay API?). Sada se ne otvara sam.",
+  dev_retry: "Pokušaj ponovno",
   dev_warning_v4_library: "RTL-SDR biblioteka je prestara za RTL-SDR Blog V4: ugađa pogrešne frekvencije i stick ništa ne čuje. Koristite librtlsdr 2.0.1 ili noviju (paketi MagicDAB-a je donose).",
   scan_no_device: "Nema skeniranja: tuner ne radi.",
   setup_dev_dtr100: "DTR-100 (USB DAB dongle)",

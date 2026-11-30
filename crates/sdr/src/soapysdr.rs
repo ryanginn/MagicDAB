@@ -13,6 +13,8 @@
 //! SDRplay also needs: the DAB notch off (SoapySDRPlay3 turns it on, and it
 //! takes most of Band III away), the FM notch on, and a lower setpoint of its
 //! own IF AGC (the peaks of DAB's OFDM made the default one pump).
+//!
+//! A driver is native code that can take the whole program down (`guard`).
 
 use crate::agc::{default_gain_index, next_index, room_db, Level, SoftAgc};
 use crate::{DeviceStatus, GainMode, InputDevice, SampleCallback, SAMPLE_RATE};
@@ -220,8 +222,83 @@ pub fn list_devices() -> Vec<(String, String)> {
     list
 }
 
+/// A SoapySDR driver is native code: one that crashes takes the whole
+/// program with it (reported: SDRplay on Windows without its API service
+/// running). With the receiver in the settings it would fall again at every
+/// start, until settings.json was edited by hand. So a file in the data
+/// folder marks the search, the opening and the closing; found at the next
+/// start (the program fell meanwhile), SoapySDR is held: neither searched
+/// nor opened until the admin tries again (`release`).
+pub mod guard {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+
+    static FILE: OnceLock<PathBuf> = OnceLock::new();
+    /// What the program was doing with SoapySDR when it fell.
+    static HELD: Mutex<Option<String>> = Mutex::new(None);
+    const PREFIX: &str = "held: ";
+
+    /// At the start of the program: held since a start before, or now.
+    pub fn init(data_dir: &Path) -> Option<String> {
+        let file = FILE.get_or_init(|| data_dir.join("soapysdr-guard")).clone();
+        let what = std::fs::read_to_string(&file).ok()?.trim().to_string();
+        let what = what.strip_prefix(PREFIX).unwrap_or(&what).to_string();
+        let what = if what.is_empty() { "using SoapySDR".to_string() } else { what };
+        log::error!(
+            "SoapySDR: MagicDAB ended while {what} (the SoapySDR driver crashed?): no SoapySDR receiver until it is tried again (Settings > Receiver)"
+        );
+        let _ = std::fs::write(&file, format!("{PREFIX}{what}"));
+        *HELD.lock().unwrap() = Some(what.clone());
+        Some(what)
+    }
+
+    /// What the program was doing when it fell, while SoapySDR is held.
+    pub fn held() -> Option<String> {
+        HELD.lock().unwrap().clone()
+    }
+
+    /// The admin tries again.
+    pub fn release() {
+        if HELD.lock().unwrap().take().is_some() {
+            log::info!("SoapySDR: tried again");
+            if let Some(f) = FILE.get() {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+    }
+
+    pub(super) fn mark(what: &str) {
+        if let Some(f) = FILE.get() {
+            let _ = std::fs::write(f, what);
+        }
+    }
+
+    pub(super) fn unmark() {
+        if HELD.lock().unwrap().is_none() {
+            if let Some(f) = FILE.get() {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+    }
+
+    /// The error of a receiver not opened while held.
+    pub fn error(what: &str) -> String {
+        format!("SoapySDR held: MagicDAB ended while {what}, the driver crashed? (SDRplay: is the SDRplay API service running?)")
+    }
+}
+
 fn enumerate() -> Vec<(String, String)> {
     let Ok(api) = api() else { return Vec::new() };
+    if guard::held().is_some() {
+        return Vec::new();
+    }
+    guard::mark("searching for receivers");
+    let out = enumerate_with(api);
+    guard::unmark();
+    out
+}
+
+fn enumerate_with(api: &Api) -> Vec<(String, String)> {
     let mut n = 0usize;
     let list = unsafe { (api.enumerate)(c"".as_ptr(), &mut n) };
     if list.is_null() {
@@ -369,7 +446,13 @@ fn read_thread(sh: Arc<Shared>) {
     let mut buf = vec![Complex32::new(0.0, 0.0); 32768];
     let mut failures = 0u32;
     let mut overflows = 0u64;
+    // (the receiver streams for a while: its driver survived the opening)
+    let mut opening = Some(std::time::Instant::now());
     while !sh.stop.load(Ordering::Relaxed) {
+        if opening.is_some_and(|t| t.elapsed().as_secs() >= 5) {
+            opening = None;
+            guard::unmark();
+        }
         let mut flags: c_int = 0;
         let mut time: c_longlong = 0;
         let ptrs = [buf.as_mut_ptr() as *mut c_void];
@@ -536,6 +619,11 @@ impl SoapySdr {
 
     fn open(&mut self, frequency: u32, callback: SampleCallback) -> Result<(), String> {
         let api = api()?;
+        if let Some(what) = guard::held() {
+            return Err(guard::error(&what));
+        }
+        // (until it streamed for a while, read_thread; an error: start())
+        guard::mark(&format!("opening \"{}\"", self.args.trim()));
         let args = cstr(self.args.trim());
         let dev = unsafe { (api.make)(args.as_ptr()) };
         if dev.is_null() {
@@ -703,6 +791,7 @@ impl InputDevice for SoapySdr {
             }
             Err(e) => {
                 self.stop();
+                guard::unmark();
                 self.error = Some(e.clone());
                 Err(e)
             }
@@ -734,11 +823,13 @@ impl InputDevice for SoapySdr {
             let _ = t.join();
         }
         if let Ok(api) = api() {
+            guard::mark(&format!("closing \"{}\"", self.args.trim()));
             unsafe {
                 (api.deactivate_stream)(sh.dev.0, sh.stream.0, 0, 0);
                 (api.close_stream)(sh.dev.0, sh.stream.0);
                 (api.unmake)(sh.dev.0);
             }
+            guard::unmark();
         }
     }
 
@@ -801,6 +892,34 @@ impl Drop for SoapySdr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fall_while_opening_holds_soapysdr_until_tried_again() {
+        let dir = std::env::temp_dir().join(format!("magicdab-soapy-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("soapysdr-guard");
+        // (the program fell while opening it)
+        std::fs::write(&file, "opening \"driver=sdrplay\"").unwrap();
+        assert_eq!(guard::init(&dir).as_deref(), Some("opening \"driver=sdrplay\""));
+        assert!(guard::held().is_some());
+        // held at the starts after it too
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "held: opening \"driver=sdrplay\"");
+        assert_eq!(guard::init(&dir).as_deref(), Some("opening \"driver=sdrplay\""));
+        // not opened, not searched, the marks kept
+        let mut dev = SoapySdr::new("driver=sdrplay".into(), false, String::new());
+        let e = dev.open(200_000_000, Arc::new(|_: &[Complex32]| {}));
+        assert!(e.is_err());
+        assert!(enumerate().is_empty());
+        guard::unmark();
+        assert!(file.exists());
+        guard::release();
+        assert!(guard::held().is_none() && !file.exists());
+        guard::mark("searching for receivers");
+        assert!(file.exists());
+        guard::unmark();
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_rsp1a_table_climbs_two_db_at_a_time() {

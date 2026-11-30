@@ -857,6 +857,8 @@ export const cs = {
   dev_problem_unzip: "Knihovna RTL-SDR není vedle programu: rozbalte celý zip a spusťte MagicDAB odtud.",
   dev_problem_library: "Knihovnu RTL-SDR nelze načíst (podrobnosti v logu).",
   dev_problem_other: "Vstupní zařízení nefunguje (podrobnosti v logu).",
+  dev_problem_held: "Přijímač SoapySDR minule zavřel MagicDAB (jeho ovladač spadl; SDRplay: běží služba SDRplay API?). Teď se sám neotevírá.",
+  dev_retry: "Zkusit znovu",
   dev_warning_v4_library: "Knihovna RTL-SDR je pro RTL-SDR Blog V4 příliš stará: ladí špatné frekvence a klíčenka nic neslyší. Použijte librtlsdr 2.0.1 nebo novější (balíčky MagicDAB ji obsahují).",
   scan_no_device: "Žádný sken: tuner nefunguje.",
   setup_dev_dtr100: "DTR-100 (USB DAB dongle)",

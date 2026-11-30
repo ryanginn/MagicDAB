@@ -122,7 +122,7 @@ export interface RadioState {
   frequency: number
   device: DeviceStatus
   /** why the tuner does not work (radio/outgoing.rs device_problem), null when it does */
-  deviceProblem?: 'access' | 'busy' | 'missing' | 'driver' | 'unzip' | 'library' | 'other' | null
+  deviceProblem?: 'access' | 'busy' | 'missing' | 'driver' | 'unzip' | 'library' | 'held' | 'other' | null
   deviceConfig: any
   gain: any
   scan: ScanState | null
