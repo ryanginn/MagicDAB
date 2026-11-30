@@ -1,7 +1,7 @@
 import type { ApkProgressState } from './components/ApkProgress'
 import { useCallback } from 'react'
 import { create } from 'zustand'
-import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
+import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, ApiToken, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
 import { androidApp } from './desktop'
 
 export interface GallerySlide {
@@ -300,6 +300,9 @@ export interface Store {
   /** the connected listeners (admins: the dialog of the status bar) */
   listenersOpen: boolean
   listenerList: { clients: Listener[]; self: number } | null
+  /** Settings > API: the tokens, and the secret of the one made just now (shown once) */
+  apiTokens: ApiToken[] | null
+  apiCreated: { id: string; secret: string } | null
   /** the server closed the connection on purpose: no reconnecting by itself
    * (idle: no answer to "are you still listening?") */
   closedBy: 'kicked' | 'refused' | 'idle' | null
@@ -409,6 +412,8 @@ export const useStore = create<Store>((set, get) => ({
   tuneError: false,
   listenersOpen: false,
   listenerList: null,
+  apiTokens: null,
+  apiCreated: null,
   closedBy: null,
   gate: { pending: null, error: false, locked: false },
   stillHere: null,

@@ -12,21 +12,23 @@ import { defaultBuffer } from '../audio/player'
 import { Card, Choice, Row, SaveBar, Toggle, fieldOk, rule, useDraft, useField } from '../components/SettingsKit'
 import { LocationMap, parseLocation } from '../components/SetupWizard'
 import AccessSettings from './AccessSettings'
+import ApiSettings from './ApiSettings'
+import { pageUrl } from '../util'
 
 /** Stable fallback for store selectors (a new [] each time loops with zustand 5). */
 const EMPTY: never[] = []
 
-type Tab = 'general' | 'station' | 'receiver' | 'fm' | 'tii' | 'internet' | 'access' | 'tunnel'
+type Tab = 'general' | 'station' | 'receiver' | 'fm' | 'tii' | 'internet' | 'access' | 'api' | 'tunnel'
 
 /** Tabs of the server settings (admins), in this order. */
-const SERVER_TABS: Tab[] = ['station', 'receiver', 'fm', 'tii', 'internet', 'access', 'tunnel']
+const SERVER_TABS: Tab[] = ['station', 'receiver', 'fm', 'tii', 'internet', 'access', 'api', 'tunnel']
 /** Not in the Android app: its server is for the phone only (Settings::phone_only). */
-const PUBLIC_TABS: Tab[] = ['access', 'tunnel', 'fm']
+const PUBLIC_TABS: Tab[] = ['access', 'api', 'tunnel', 'fm']
 
 /** Where each field of the draft is (a mark on the tab with changes). */
 const TAB_OF: Record<string, Tab> = {
   stationName: 'station', description: 'station', location: 'station', backgroundImage: 'station', serverMap: 'station', sourceUrl: 'station', openBrowser: 'station',
-  device: 'receiver', ppm: 'receiver', lockChannel: 'receiver', lockService: 'receiver', channelMaps: 'receiver', etiDelayMs: 'receiver', listenerMultiplex: 'receiver', listenerMultiplexLimit: 'receiver', idleScan: 'receiver', maxServices: 'receiver', streams: 'receiver', backgroundPad: 'receiver', spi: 'receiver', opusBitrate: 'receiver',
+  device: 'receiver', ppm: 'receiver', lockChannel: 'receiver', lockService: 'receiver', channelMaps: 'receiver', etiDelayMs: 'receiver', listenerMultiplex: 'receiver', listenerMultiplexLimit: 'receiver', idleScan: 'receiver', maxServices: 'receiver', streams: 'receiver', backgroundPad: 'receiver', apiPublicRead: 'api', spi: 'receiver', opusBitrate: 'receiver',
   fmEnabled: 'fm', fmPort: 'fm', fmAudio: 'fm', fmAntennas: 'fm', linkingEnabled: 'fm', linkingMatchLevel: 'fm',
   tiiMode: 'tii', tiiLog: 'tii',
   internet: 'internet', radioVis: 'internet', discordWebhooks: 'internet', chatEnabled: 'internet', noIndex: 'internet', updateUrl: 'internet', updateAuto: 'internet',
@@ -277,6 +279,7 @@ function AdminLogin() {
 function Station() {
   const t = useT()
   const s = useStore((st) => st.settings?.settings)
+  const embedded = useStore((st) => !!st.hello?.embedded)
   const windows = useStore((st) => st.update?.platform === 'windows-x64')
   // (null: not Windows, or not checked yet)
   const firewall = useStore((st) => st.settings?.firewall as boolean | null | undefined)
@@ -317,18 +320,21 @@ function Station() {
           <div className="set-inline">
             <input type="text" className={fieldOk('backgroundImage', bg) ? '' : 'invalid'} placeholder="https://…/background.jpg" value={bg} onChange={(e) => setBg(e.target.value)} />
             <BackgroundUpload onDone={setBg} />
-            {bg && fieldOk('backgroundImage', bg) && <img className="set-thumb" src={bg.trim()} alt="" referrerPolicy="no-referrer" />}
+            {bg && fieldOk('backgroundImage', bg) && <img className="set-thumb" src={pageUrl(bg.trim())} alt="" referrerPolicy="no-referrer" />}
           </div>
         </Row>
       </Card>
-      {!androidApp && <ServerMap />}
+      {!androidApp && !embedded && <ServerMap />}
       {!androidApp && (
       <Card title={t('set_card_setup')}>
-        <Row label={t('setup_title')} hint={t('setup_open_help')}>
-          <button className="btn" onClick={() => useStore.getState().set({ setupOpen: true })}>
-            {t('setup_open')}
-          </button>
-        </Row>
+        {/* (inside another program: it sets MagicDAB up) */}
+        {!embedded && (
+          <Row label={t('setup_title')} hint={t('setup_open_help')}>
+            <button className="btn" onClick={() => useStore.getState().set({ setupOpen: true })}>
+              {t('setup_open')}
+            </button>
+          </Row>
+        )}
         <Row label={t('source_url')} hint={t('set_source_hint')}>
           <input type="text" className={fieldOk('sourceUrl', src) ? '' : 'invalid'} placeholder="https://github.com/…" value={src} onChange={(e) => setSrc(e.target.value)} />
         </Row>
@@ -1242,10 +1248,12 @@ export default function SettingsView() {
   const changedTabs = new Set(Object.keys(draft).map((k) => TAB_OF[k]))
   // (no FM tuner in the Android app)
   const fmAvailable = useStore((s) => s.settings?.fmAvailable !== false)
+  // (inside another program: no tunnel of its own, embed.rs)
+  const embedded = useStore((s) => !!s.hello?.embedded)
   // (the server's tabs, TII among them, only for the logged in admin)
   // (the Android app: the stick of the phone, nothing made public)
   const tabs: Tab[] = admin
-    ? ['general', ...SERVER_TABS.filter((x) => (x !== 'fm' || fmAvailable) && !(androidApp && PUBLIC_TABS.includes(x)))]
+    ? ['general', ...SERVER_TABS.filter((x) => (x !== 'fm' || fmAvailable) && !(androidApp && PUBLIC_TABS.includes(x)) && !(embedded && x === 'tunnel'))]
     : ['general']
   // (logged out: back to what is left)
   const current = tabs.includes(tab) ? tab : 'general'
@@ -1260,7 +1268,7 @@ export default function SettingsView() {
     if (n && el && n.scrollWidth > n.clientWidth) n.scrollLeft = el.offsetLeft - (n.clientWidth - el.offsetWidth) / 2
   }, [current])
   const label = (x: Tab) =>
-    t(x === 'station' ? (androidApp ? 'set_tab_station_app' : 'set_tab_station') : x === 'fm' ? 'set_tab_fm' : x === 'internet' ? 'set_tab_internet' : x)
+    t(x === 'station' ? (androidApp ? 'set_tab_station_app' : 'set_tab_station') : x === 'fm' ? 'set_tab_fm' : x === 'internet' ? 'set_tab_internet' : x === 'api' ? 'set_tab_api' : x)
   const item = (x: Tab) => (
     <button key={x} role="tab" aria-selected={current === x} className={'settings-nav-item' + (current === x ? ' active' : '')} onClick={() => setTab(x)}>
       {label(x)}
@@ -1291,6 +1299,7 @@ export default function SettingsView() {
             {current === 'tii' && <TiiSettings go={setTab} />}
             {current === 'internet' && <Internet />}
             {current === 'access' && <AccessSettings />}
+            {current === 'api' && <ApiSettings />}
             {current === 'tunnel' && <Tunnel />}
           </div>
           <SaveBar where={(key) => label(TAB_OF[key] ?? 'general')} />

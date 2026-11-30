@@ -62,6 +62,8 @@ pub struct Client {
     /// On this computer (loopback, not through a proxy): may use the
     /// program's own sound output.
     pub local: bool,
+    /// Logged in by the program in front (embed.rs `proxy_admin`).
+    pub proxy_admin: bool,
     /// Short browser / OS description.
     pub agent: String,
     pub connected: Instant,
@@ -272,6 +274,8 @@ pub struct ClientMeta {
     pub agent: String,
     pub via: String,
     pub local: bool,
+    /// Came through the program in front with its secret (embed.rs): admin.
+    pub proxy_admin: bool,
 }
 
 impl Hub {
@@ -297,6 +301,7 @@ impl Hub {
                 subs: Subscriptions::default(),
                 ip: meta.ip.clone(),
                 local: meta.local,
+                proxy_admin: meta.proxy_admin,
                 agent: meta.agent.clone(),
                 connected: Instant::now(),
                 dropped: 0,
@@ -376,6 +381,10 @@ impl Hub {
 
     pub fn is_gated(&self, id: u64) -> bool {
         self.clients.lock().get(&id).is_some_and(|c| c.gated)
+    }
+
+    pub fn is_proxy_admin(&self, id: u64) -> bool {
+        self.clients.lock().get(&id).is_some_and(|c| c.proxy_admin)
     }
 
     /// The service a logged in admin of a receiver has chosen (one with the

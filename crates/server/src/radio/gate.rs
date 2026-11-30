@@ -20,6 +20,17 @@ fn new_token() -> String {
 impl Radio {
     /// A new connection: in at once, or the gate's hello.
     pub(super) fn on_connected(&mut self, id: u64) {
+        // (logged in by the program in front: in as the admin, embed.rs)
+        if self.hub.is_proxy_admin(id) {
+            self.grant_admin(id);
+            let chat_token = self.after_login(id);
+            log::info!("client {id} ({}) logged in as admin by the program in front", self.client_ip(id));
+            self.hub.send_always(id, text(&json!({"type": "login", "ok": true, "admin": true, "chatToken": chat_token})));
+            self.hub.send(id, text(&self.settings_json()));
+            self.hub.send(id, text(&self.update_json()));
+            self.send_dxrec_list(id);
+            return;
+        }
         if self.settings.public_server {
             self.let_in(id);
         } else {

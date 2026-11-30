@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod access;
+mod api;
 mod clips;
 mod device;
 mod dxrec;
@@ -54,6 +55,8 @@ mod slots;
 mod speaker;
 mod stats;
 mod streams;
+
+pub use api::{ApiReply, ApiRequest};
 
 use outgoing::{
     data_progress_json, dls_json, dls_lines_json, duration, format_json, note_data_progress, send_service_state, service_label,
@@ -103,6 +106,8 @@ pub enum Command {
     },
     /// A password was checked (radio/login.rs).
     Password(login::Checked),
+    /// A request of the REST API (api.rs) and where its answer goes.
+    Api(ApiRequest, tokio::sync::oneshot::Sender<ApiReply>),
     Shutdown,
 }
 
@@ -509,6 +514,9 @@ impl Radio {
         if settings.phone_only(cfg!(target_os = "android")) {
             log::info!("settings of the Android app: the stick on USB, nothing public");
         }
+        settings.embedded(crate::embed::embedded());
+        // (not on a private server: its gate shows nothing without a password)
+        crate::api::set_public_read(settings.api_public_read && settings.public_server);
         // (the port of this installation from now on, also without --listen: config::default_port)
         if settings.listen_port == 0 {
             settings.listen_port = listen_port;
@@ -840,6 +848,9 @@ impl Radio {
                 self.broadcast_update();
             }
             Command::Password(checked) => self.on_password(checked),
+            Command::Api(req, reply) => {
+                let _ = reply.send(self.on_api(req));
+            }
             Command::Firewall { client, result } => {
                 let message = match &result {
                     Ok(()) => "firewall_allowed",
@@ -1222,7 +1233,12 @@ impl Radio {
             self.hub.broadcast_all(text(&self.ann_log.json()));
         }
         let due = self.update_checked.is_none_or(|t| t.elapsed() > Duration::from_secs(12 * 3600));
-        if due && !crate::update::url(&self.settings.update_url).is_empty() && !self.update_busy && !crate::update::in_container() {
+        if due
+            && !crate::update::url(&self.settings.update_url).is_empty()
+            && !self.update_busy
+            && !crate::update::in_container()
+            && !crate::embed::embedded()
+        {
             self.check_update();
         }
         // by itself when no one listens (once per check: not again after an error)

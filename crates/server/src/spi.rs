@@ -803,6 +803,11 @@ impl SpiStore {
         self.dir.join(&v.file)
     }
 
+    /// A file of the store by its name (best_logo).
+    pub fn file_path(&self, file: &str) -> PathBuf {
+        self.dir.join(file)
+    }
+
     pub fn text(&self, ecc: u8, sid: u32) -> Option<&ServiceText> {
         self.index.texts.get(&format!("{ecc:02x}{sid:04x}"))
     }

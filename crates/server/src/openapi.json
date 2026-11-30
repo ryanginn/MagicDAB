@@ -1,0 +1,914 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MagicDAB API",
+    "version": "0",
+    "description": "The receiver of this MagicDAB for scripts and other programs: its state, the multiplex and its stations (DLS, slides, logos, audio errors), the signal, TII, tuning and the sources of the channels.\n\nEvery call needs a token: the admin makes one in **Settings > API** and gives it a level, `read` < `tune` < `admin`. Send it as `Authorization: Bearer mdab_…` (the **Authorize** button here). With Settings > API > Read without a token on (not on a private server), the calls of level `read` need none. A `tune` token tunes only to the channels listeners may tune (Settings > Access).\n\nLimits: 10 calls a second for each token and each address (429), 4 calls waiting for the receiver at once (503: try again a moment later); answers of the whole multiplex are the same for a second. The objects are those the web interface gets; fields may be added in later versions, none taken away within v1.\n\nSound: `stream/<SId>.opus` beside this API (e.g. `/stream/4C7E.opus`) is an Ogg Opus stream for an `<audio>` element or a player, with the DLS as ICY title; it needs Settings > Receiver > Streams on.\n\nSIds are hexadecimal (`4C7E`, data services `E1C2D3F4`).",
+    "license": {
+      "name": "AGPL-3.0",
+      "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+    }
+  },
+  "servers": [
+    {
+      "url": ".",
+      "description": "this MagicDAB"
+    }
+  ],
+  "security": [
+    {
+      "token": []
+    },
+    {
+      "proxy": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "receiver",
+      "description": "State, signal, TII, tuning"
+    },
+    {
+      "name": "multiplex",
+      "description": "The multiplex received now and its stations"
+    },
+    {
+      "name": "sources",
+      "description": "Channels fed by EDI/ETI streams or IQ recordings instead of the tuner (admin)"
+    }
+  ],
+  "paths": {
+    "/status": {
+      "get": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "State of the receiver",
+        "description": "Version, uptime, channel and frequency, input device, the multiplex (EId, label), the main station, listeners, a running scan, the signal. Level: read.",
+        "responses": {
+          "200": {
+            "description": "The state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/signal": {
+      "get": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "Signal of the main receiver",
+        "description": "Sync, SNR (dB), frequency offset (Hz), FIC errors, gain and RF level. Level: read.",
+        "responses": {
+          "200": {
+            "description": "The signal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/tii": {
+      "get": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "Transmitters heard (TII)",
+        "description": "TII codes (main, sub) with their levels and, where the transmitter list knows them, the transmitters with distance and bearing. Level: read.",
+        "responses": {
+          "200": {
+            "description": "TII",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/channels": {
+      "get": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "Channels of the band",
+        "description": "Every channel with its frequency (kHz) and where it comes from: `tuner`, `edi`, `eti`, `file` (a source of its own) or `none`. Level: read.",
+        "responses": {
+          "200": {
+            "description": "The channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Channel"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/tune": {
+      "post": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "Tune the main receiver, choose its station",
+        "description": "`channel` tunes the main receiver (everybody on it moves); `sid` makes a station of that multiplex the main one (new listeners, the DTR-100). A running scan stops. Level: tune.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "example": "11D"
+                  },
+                  "sid": {
+                    "type": "string",
+                    "description": "hex",
+                    "example": "4C7E"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tuned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "type": "string"
+                    },
+                    "mainService": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Bad"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/Level"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Not now: the receiver stays on its channel, or cannot tune there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scan": {
+      "post": {
+        "tags": [
+          "receiver"
+        ],
+        "summary": "Start or stop a band scan",
+        "description": "The scan goes through the band and fills the station list; listeners of other levels cannot stop it. Level: tune.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "stop"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scanning or not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scanning": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Bad"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/Level"
+          },
+          "409": {
+            "description": "The receiver stays on its channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No receiver to scan with",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ensemble": {
+      "get": {
+        "tags": [
+          "multiplex"
+        ],
+        "summary": "The multiplex received now",
+        "description": "EId, ECC, labels, local time offset, stations, sub-channels (CU, protection, bitrate), frequency information, linking, other ensembles. `valid` is false while nothing is received. Level: read.",
+        "responses": {
+          "200": {
+            "description": "The multiplex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/services": {
+      "get": {
+        "tags": [
+          "multiplex"
+        ],
+        "summary": "Stations of the multiplex, with DLS",
+        "description": "The stations of the multiplex received now, each with what is decoded of it: DLS (and DL Plus tags), the slide being shown, audio format, errors. With `all=true`: every station of the station list (all multiplexes heard), without the live part. Level: read.",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "the whole station list"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Service"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/services/{sid}": {
+      "get": {
+        "tags": [
+          "multiplex"
+        ],
+        "summary": "One station",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Sid"
+          }
+        ],
+        "description": "Level: read.",
+        "responses": {
+          "200": {
+            "description": "The station",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Service"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Bad"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/services/{sid}/slide": {
+      "get": {
+        "tags": [
+          "multiplex"
+        ],
+        "summary": "The slide of a station (MOT slideshow or RadioVIS)",
+        "description": "The picture shown now, as it came (JPEG or PNG). Slides of the stations nobody listens to come only with Settings > Receiver > \"Decode DLS and slides of all services\". Level: read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Sid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/services/{sid}/logo": {
+      "get": {
+        "tags": [
+          "multiplex"
+        ],
+        "summary": "The logo of a station (SPI or RadioDNS)",
+        "description": "The largest square logo known. Level: read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Sid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/sources": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Channels with a source of their own",
+        "description": "Level: admin.",
+        "responses": {
+          "200": {
+            "description": "The sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Source"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/Level"
+          }
+        }
+      }
+    },
+    "/sources/{channel}": {
+      "put": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Feed a channel from a stream or recording",
+        "description": "`edi+tcp://host:port` (ODR-DabMux EDI), `eti+tcp://host:port` or `file:///path` (an IQ recording of the data folder). Taken at once, kept in the settings; the channel is received from it, also by listeners choosing their own multiplex. Level: admin.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Channel"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "example": "edi+tcp://127.0.0.1:9201"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Bad"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/Level"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "The channel from the tuner again",
+        "description": "Level: admin.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Channel"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/Level"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A token of Settings > API (mdab_…)"
+      },
+      "proxy": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-MagicDAB-Proxy-Token",
+        "description": "The secret of the program in front of an embedded MagicDAB (MAGICDAB_PROXY_TOKEN, docs/embedding.md): admin"
+      }
+    },
+    "parameters": {
+      "Sid": {
+        "name": "sid",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "4C7E"
+        },
+        "description": "SId, hexadecimal"
+      },
+      "Channel": {
+        "name": "channel",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "12A"
+        }
+      }
+    },
+    "responses": {
+      "Bad": {
+        "description": "Something in the request is wrong",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NoToken": {
+        "description": "No token, or not a valid one",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Level": {
+        "description": "The token's level is too low",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not there (now)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "0.3.65"
+          },
+          "uptime": {
+            "type": "integer",
+            "description": "seconds"
+          },
+          "stationName": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "example": "11D"
+          },
+          "frequency": {
+            "type": "integer",
+            "description": "Hz"
+          },
+          "input": {
+            "type": "string",
+            "enum": [
+              "rf",
+              "eti",
+              "dongle"
+            ]
+          },
+          "device": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "kind, name, connected, gain, antennas, error"
+          },
+          "deviceProblem": {
+            "type": "string",
+            "nullable": true
+          },
+          "ensemble": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "eid": {
+                "type": "string",
+                "example": "E1C3"
+              },
+              "ecc": {
+                "type": "string",
+                "nullable": true
+              },
+              "label": {
+                "type": "string",
+                "nullable": true
+              },
+              "services": {
+                "type": "integer"
+              }
+            }
+          },
+          "mainService": {
+            "type": "integer",
+            "nullable": true
+          },
+          "listeners": {
+            "type": "integer"
+          },
+          "scan": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "mappedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signal": {
+            "$ref": "#/components/schemas/Signal"
+          }
+        }
+      },
+      "Signal": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "synced": {
+            "type": "boolean"
+          },
+          "signal": {
+            "type": "boolean"
+          },
+          "snr": {
+            "type": "number",
+            "description": "dB"
+          },
+          "freqOffset": {
+            "type": "number",
+            "description": "Hz"
+          },
+          "ficBer": {
+            "type": "number"
+          },
+          "fibErrorRate": {
+            "type": "number"
+          },
+          "gain": {
+            "type": "number",
+            "nullable": true
+          },
+          "rfLevel": {
+            "type": "number",
+            "nullable": true,
+            "description": "dBm, rough"
+          }
+        }
+      },
+      "Channel": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "5A"
+          },
+          "frequency": {
+            "type": "integer",
+            "description": "kHz",
+            "example": 174928
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "tuner",
+              "edi",
+              "eti",
+              "file",
+              "other",
+              "none"
+            ]
+          }
+        }
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "example": "12A"
+          },
+          "url": {
+            "type": "string",
+            "example": "edi+tcp://127.0.0.1:9201"
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "sid": {
+            "type": "integer"
+          },
+          "sidHex": {
+            "type": "string",
+            "example": "4C7E"
+          },
+          "label": {
+            "type": "string"
+          },
+          "short": {
+            "type": "string",
+            "nullable": true
+          },
+          "pty": {
+            "type": "integer",
+            "nullable": true
+          },
+          "ptyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "isAudio": {
+            "type": "boolean"
+          },
+          "bitrate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "kbit/s"
+          },
+          "codec": {
+            "type": "string",
+            "nullable": true
+          },
+          "main": {
+            "type": "boolean",
+            "description": "the main station of the receiver"
+          },
+          "dls": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "description": "DL Plus"
+              }
+            }
+          },
+          "slide": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "mime": {
+                "type": "string"
+              },
+              "contentName": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "received": {
+                "type": "integer"
+              }
+            }
+          },
+          "format": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "sample rate, channels, SBR, PS, bitrate"
+          },
+          "stats": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "frames, AU and Reed-Solomon errors since the start of decoding"
+          }
+        }
+      }
+    }
+  }
+}

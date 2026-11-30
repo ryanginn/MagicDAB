@@ -208,6 +208,8 @@ impl Radio {
             "stationName": self.settings.station_name,
             "description": self.settings.description,
             "admin": self.hub.is_admin(client),
+            // inside another program (embed.rs): its own tunnel and map settings hidden
+            "embedded": crate::embed::embedded(),
             // the program can play the sound itself (a page on this computer)
             "speaker": self.speaker_possible(client),
             // the main receiver's stations also through /audio/<SId> (not on a private server)

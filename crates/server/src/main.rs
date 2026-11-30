@@ -4,6 +4,7 @@
 
 mod access;
 mod annlog;
+mod api;
 mod audio;
 mod background;
 mod changes;
@@ -14,6 +15,7 @@ mod desktop;
 mod dtr100input;
 mod dxrec;
 mod dynlabels;
+mod embed;
 mod etiinput;
 mod figcache;
 mod firewall;
@@ -134,7 +136,7 @@ fn user_data_dir() -> Option<PathBuf> {
 
 fn usage() -> ! {
     eprintln!(
-        "MagicDAB {}\n\nusage: magicdab [options]\n\n  --listen ADDR       listen address (default 0.0.0.0:3222; 8080 for an installation from before 0.3.23)\n  --data-dir DIR      settings, service list, logs (default ./data)\n  --web-root DIR      web UI files (default ./web/dist)\n  --rtlsdr [INDEX]    use RTL-SDR device\n  --rtltcp HOST:PORT  use rtl_tcp server\n  --dtr100            use a DTR-100 / C100 USB DAB dongle (16c0:05dc)\n  --hackrf [SERIAL]   use a HackRF One (receive only, amplifier off; LNA and VGA by the gain mode)\n  --soapy [ARGS]      use a SoapySDR receiver (libSoapySDR 0.8), e.g. --soapy driver=sdrplay; the first one found without ARGS\n  --file PATH         play a raw IQ recording (.uff/.raw)\n  --channel CH        stay on one channel (default for rtl_tcp: 5A, recordings: their own)\n  --service SID       stay on one station (hex SId), e.g. for its stream at /stream/SID\n  --no-browser        do not open the web interface on start (Windows)\n  --hidden            start in the tray (Windows application)\n  --verbose           debug logging",
+        "MagicDAB {}\n\nusage: magicdab [options]\n\n  --listen ADDR       listen address (default 0.0.0.0:3222; 8080 for an installation from before 0.3.23)\n  --data-dir DIR      settings, service list, logs (default ./data)\n  --web-root DIR      web UI files (default ./web/dist)\n  --base-path PATH    also serve under PATH (e.g. /listen) for a reverse proxy that passes it on; see docs/embedding.md\n  --rtlsdr [INDEX]    use RTL-SDR device\n  --rtltcp HOST:PORT  use rtl_tcp server\n  --dtr100            use a DTR-100 / C100 USB DAB dongle (16c0:05dc)\n  --hackrf [SERIAL]   use a HackRF One (receive only, amplifier off; LNA and VGA by the gain mode)\n  --soapy [ARGS]      use a SoapySDR receiver (libSoapySDR 0.8), e.g. --soapy driver=sdrplay; the first one found without ARGS\n  --file PATH         play a raw IQ recording (.uff/.raw)\n  --channel CH        stay on one channel (default for rtl_tcp: 5A, recordings: their own)\n  --service SID       stay on one station (hex SId), e.g. for its stream at /stream/SID\n  --no-browser        do not open the web interface on start (Windows)\n  --hidden            start in the tray (Windows application)\n  --verbose           debug logging",
         radio::VERSION
     );
     std::process::exit(1)
@@ -164,6 +166,7 @@ async fn main() {
         || cfg!(target_os = "macos")
         || ((std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()) && !update::in_container());
     let mut start_hidden = std::env::var_os("MAGICDAB_HIDDEN").is_some();
+    let mut base_path = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
@@ -180,6 +183,10 @@ async fn main() {
             }
             "--web-root" => {
                 web_root = PathBuf::from(next(i));
+                i += 1;
+            }
+            "--base-path" => {
+                base_path = Some(next(i));
                 i += 1;
             }
             "--rtlsdr" => {
@@ -320,6 +327,9 @@ async fn main() {
     let _ = listen_given;
     let _ = std::fs::create_dir_all(&data_dir);
     log::info!("MagicDAB {} starting, data dir {}, web root {}", radio::VERSION, data_dir.display(), web_root.display());
+    // (before the settings: an embedded one has some of them off)
+    embed::init(base_path.as_deref());
+    api::init(&data_dir);
     access::start(&data_dir);
 
     // after an update the old program may still hold the port (and the tuners)
@@ -426,6 +436,8 @@ async fn main() {
         .route("/raw/{name}", get(raw_download_handler))
         .route("/stream/{name}", get(stream_handler))
         .route("/audio/{sid}", get(audio_socket_handler))
+        // the REST API (api.rs) for scripts and other programs
+        .nest_service("/api/v1", api::router(radio_tx.clone()))
         // packages of the program for updates (e.g. the Windows build), if published here
         .nest_service("/updates", ServeDir::new(data_dir.join("updates")))
         .fallback_service(ServeDir::new(&web_root).not_found_service(ServeFile::new(index)));
@@ -438,8 +450,10 @@ async fn main() {
         .with_state(state);
     // (outermost: a refused client gets nothing else)
     let app = app.layer(axum::middleware::from_fn(access_guard));
+    // (the base path off before the routes: a router around it, embed.rs)
+    let app = Router::new().fallback_service(app).layer(axum::middleware::from_fn(embed::strip_base));
 
-    log::info!("web interface on http://{listen}/");
+    log::info!("web interface on http://{listen}{}/", embed::base_path());
     let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
         #[cfg(unix)]
@@ -647,7 +661,7 @@ fn origin(headers: &axum::http::HeaderMap) -> String {
     let is_ip_or_local = bare == "localhost" || bare.parse::<std::net::IpAddr>().is_ok();
     // tunnels terminate TLS before frp and forward plain http: a domain is served over https
     let proto = if get("x-forwarded-proto").as_deref() == Some("https") || !is_ip_or_local { "https" } else { "http" };
-    format!("{proto}://{host}")
+    format!("{proto}://{host}{}", embed::prefix(headers))
 }
 
 /// The web interface built into the program (feature `embed-web`).
@@ -1150,11 +1164,18 @@ async fn ws_handler(
     // 127.0.0.1 too: its Origin names that site)
     let origin_here = get("origin").is_none_or(|o| same_origin_host(&o, &host));
     let same_computer = addr.ip().to_canonical().is_loopback() && !forwarded && loopback_host(&host) && origin_here;
+    // the secret of the program in front from a page of another site: its
+    // cookie came along, not its user (a WebSocket opened by another site)
+    let proxy = embed::proxy_admin(&headers);
+    if proxy && !origin_here {
+        log::warn!("{ip}: the proxy secret came with a page of another site ({}): a guest", get("origin").unwrap_or_default());
+    }
     let meta = hub::ClientMeta {
         ip,
         agent: ws::short_agent(&get("user-agent").unwrap_or_default()),
         via: if local { String::new() } else { host },
         local: same_computer,
+        proxy_admin: proxy && origin_here,
     };
     // listeners send small messages (the transmitter list comes in parts)
     ws.max_message_size(1 << 20)

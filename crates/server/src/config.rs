@@ -163,6 +163,9 @@ pub struct Settings {
     /// for it, it was turned off once; the admin may turn it on again.
     #[serde(default)]
     pub background_pad_checked: bool,
+    /// The REST API's reading (state, stations, signal) without a token
+    /// (api.rs); tuning and the sources still need one.
+    pub api_public_read: bool,
     /// Set since the tuner's filter is 1.6 MHz by default (0.3.52): an older
     /// settings file without it has a wide filter narrowed once (Store::load).
     #[serde(default)]
@@ -388,6 +391,7 @@ impl Default for Settings {
             radio_vis: true,
             background_pad: true,
             background_pad_checked: false,
+            api_public_read: false,
             filter_narrow_default: true,
             discord_webhooks: Vec::new(),
             discord_webhook: String::new(),
@@ -456,6 +460,22 @@ impl Settings {
         self.listener_multiplex = false;
         self.fm.enabled = false;
         self.linking.enabled = false;
+        self.update_auto = false;
+        self.setup_pending = false;
+        serde_json::to_value(&*self).ok() != before
+    }
+
+    /// Inside another program (embed.rs, `MAGICDAB_EMBEDDED`): that program
+    /// sets it up, shows it and updates it, so no setup wizard, server map,
+    /// chat, tunnel or updates of its own. Whether something changed.
+    pub fn embedded(&mut self, embedded: bool) -> bool {
+        if !embedded {
+            return false;
+        }
+        let before = serde_json::to_value(&*self).ok();
+        self.tunnel.enabled = false;
+        self.server_map.enabled = false;
+        self.chat_enabled = false;
         self.update_auto = false;
         self.setup_pending = false;
         serde_json::to_value(&*self).ok() != before
@@ -934,6 +954,17 @@ mod tests {
         assert!(!s.tunnel.enabled && !s.server_map.enabled && !s.chat_enabled && !s.setup_pending);
         // (once is enough)
         assert!(!s.phone_only(true));
+    }
+
+    #[test]
+    fn embedded_has_nothing_of_its_own() {
+        let mut s = Settings { setup_pending: true, update_auto: true, chat_enabled: true, ..Default::default() };
+        s.tunnel.enabled = true;
+        s.server_map.enabled = true;
+        assert!(!s.clone().embedded(false));
+        assert!(s.embedded(true));
+        assert!(!s.tunnel.enabled && !s.server_map.enabled && !s.chat_enabled && !s.update_auto && !s.setup_pending);
+        assert!(!s.embedded(true));
     }
 
     #[test]

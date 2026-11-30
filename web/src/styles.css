@@ -676,12 +676,15 @@ input[type='range'] {
   }
 }
 
+/* (inline text, not a flex box: a flex box sits on the line by the icon's
+   bottom edge, and its word stood higher than the SId beside it) */
 .dls-line.ann-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   color: var(--sig-mid);
   font-weight: 600;
+}
+
+.dls-line.ann-mark svg {
+  vertical-align: -2px;
 }
 
 /* Journaline of the station: a button in the panel, the pages in a dialog */
@@ -6500,4 +6503,21 @@ kbd + kbd {
 .label-icon svg {
   flex: none;
   color: var(--text-secondary);
+}
+
+/* Settings > API: the secret of a new token, shown once */
+.api-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.api-secret input {
+  flex: 1;
+  min-width: 0;
 }

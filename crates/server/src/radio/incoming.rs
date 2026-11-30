@@ -509,6 +509,31 @@ impl Radio {
                     fm.tuner.antenna(n as u8);
                 }
             }
+            // the tokens of the REST API (Settings > API, api.rs): the admin's
+            "apiTokens" | "apiTokenCreate" | "apiTokenDelete" => {
+                if !self.hub.is_admin(client) {
+                    self.notice(client, "warning", "admin_required");
+                    return;
+                }
+                let ip = self.client_ip(client);
+                let mut created = Value::Null;
+                if kind == "apiTokenCreate" {
+                    let name = msg["name"].as_str().unwrap_or("");
+                    let scope = serde_json::from_value::<crate::api::Scope>(msg["scope"].clone()).unwrap_or(crate::api::Scope::Read);
+                    match crate::api::create(name, scope) {
+                        Ok((id, secret)) => {
+                            log::info!("client {client} ({ip}) made the API token \"{}\" ({scope:?})", name.trim());
+                            created = json!({"id": id, "secret": secret});
+                        }
+                        Err(problem) => self.notice(client, "error", problem),
+                    }
+                } else if kind == "apiTokenDelete" {
+                    if let Some(name) = msg["id"].as_str().and_then(crate::api::delete) {
+                        log::info!("client {client} ({ip}) deleted the API token \"{name}\"");
+                    }
+                }
+                self.hub.send(client, text(&json!({"type": "apiTokens", "tokens": crate::api::list_json(), "created": created})));
+            }
             "antenna" => {
                 // (like the FM antenna: whoever may tune; kept in the settings)
                 if !can_tune(&self.hub, &self.settings, client) {
@@ -558,7 +583,11 @@ impl Radio {
                     return;
                 }
                 // (Android: the page hands the APK to the app, Updater.kt)
-                if crate::update::in_container() || self.update_busy || (kind == "updateInstall" && cfg!(target_os = "android")) {
+                if crate::update::in_container()
+                    || crate::embed::embedded()
+                    || self.update_busy
+                    || (kind == "updateInstall" && cfg!(target_os = "android"))
+                {
                     self.hub.send(client, text(&self.update_json()));
                     return;
                 }

@@ -7,9 +7,10 @@
 #   ... | sudo sh -s -- --uninstall   remove the program and the service, keep the data
 #   ... | sudo sh -s -- --purge       remove everything, the settings and station list too
 #   ... | sudo sh -s -- --yes         go on without waiting on an old system
+#   ... | sudo sh -s -- --no-verify   install with an openssl too old to check the signature
 #
 # What it does: checks the system (64-bit, glibc 2.35 or newer, and whether it
-# still gets security updates), installs libusb and unzip when they are missing,
+# still gets security updates), installs libusb, unzip and openssl when missing,
 # downloads the latest release (manifest signature and checksum checked), puts it
 # in /opt/MagicDAB for the system user "magicdab", adds udev rules for the tuners
 # and a systemd service. Updates: the program checks for a new version every 12
@@ -34,14 +35,16 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 ACTION=install
 YES=0
+VERIFY=1
 WANT=
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) ACTION=uninstall ;;
         --purge) ACTION=purge ;;
         --yes | -y) YES=1 ;;
+        --no-verify) VERIFY=0 ;;
         --version) WANT=${2:-}; shift ;;
-        -h | --help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+        -h | --help) sed -n '2,18p' "$0" 2>/dev/null || true; exit 0 ;;
         *) die "unknown option $1" ;;
     esac
     shift
@@ -254,6 +257,8 @@ have curl || have wget || need curl curl curl curl curl curl
 # (unzip, or what else opens a zip: bsdtar comes with pacman, python3 with most desktops)
 have unzip || have bsdtar || have python3 || need unzip unzip unzip unzip unzip unzip
 have useradd || need useradd passwd shadow-utils shadow shadow shadow
+# (the manifest's signature is checked: no package without it)
+have openssl || need openssl openssl openssl openssl openssl openssl
 libusb() { ldconfig -p 2>/dev/null | grep -q 'libusb-1\.0\.so\.0' || ls /usr/lib*/libusb-1.0.so.0 /usr/lib/*-linux-gnu/libusb-1.0.so.0 /lib/*-linux-gnu/libusb-1.0.so.0 >/dev/null 2>&1; }
 libusb || need libusb libusb-1.0-0 libusb1 libusb-1_0-0 libusb libusb
 # a HackRF One plugged in: its library (MagicDAB loads it when the HackRF is chosen)
@@ -281,17 +286,20 @@ else
 fi
 step "Downloading MagicDAB"
 fetch "$BASE/latest.json" "$TMP/latest.json" || die "cannot download $BASE/latest.json (no internet, or no such version)"
-if have openssl && fetch "$BASE/latest.json.sig" "$TMP/latest.json.sig" 2>/dev/null; then
-    printf '%s\n' "$PUBKEY" > "$TMP/key.pem"
-    if openssl pkeyutl -verify -pubin -inkey "$TMP/key.pem" -rawin -in "$TMP/latest.json" -sigfile "$TMP/latest.json.sig" >/dev/null 2>&1; then
-        say "Manifest signature: good"
-    elif openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
-        die "the update manifest is not signed with the MagicDAB key: nothing installed"
-    else
-        say "Manifest signature: not checked (openssl too old), the checksum is"
-    fi
+# The manifest names the package and its checksum: without a good signature of
+# the MagicDAB key nothing is installed, as the program's own updates do (one
+# who could swap the files of a release could also leave the signature out).
+fetch "$BASE/latest.json.sig" "$TMP/latest.json.sig" 2>/dev/null ||
+    die "the update manifest has no signature ($BASE/latest.json.sig): nothing installed"
+printf '%s\n' "$PUBKEY" > "$TMP/key.pem"
+if openssl pkeyutl -verify -pubin -inkey "$TMP/key.pem" -rawin -in "$TMP/latest.json" -sigfile "$TMP/latest.json.sig" >/dev/null 2>&1; then
+    say "Manifest signature: good"
+elif openssl pkeyutl -help 2>&1 | grep -q -- -rawin; then
+    die "the update manifest is not signed with the MagicDAB key: nothing installed"
+elif [ "$VERIFY" = 0 ]; then
+    warn "openssl $(openssl version 2>/dev/null | cut -d' ' -f2) cannot check the signature (3.0 needed): installing on the checksum alone (--no-verify)"
 else
-    say "Manifest signature: not checked (no openssl), the checksum is"
+    die "openssl $(openssl version 2>/dev/null | cut -d' ' -f2) is too old to check the signature (3.0 needed): update it, or run with --no-verify"
 fi
 flat=$(tr -d '\n\r' < "$TMP/latest.json")
 NEW=$(printf '%s' "$flat" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -321,11 +329,26 @@ fi
 for g in plugdev dialout uucp; do
     getent group $g >/dev/null 2>&1 && usermod -a -G $g $SVC
 done
+# The service's user owns the folder (the program replaces its own files when it
+# updates): what it may have put there is not followed. Links are refused, the
+# program's files are removed and moved in anew rather than written through,
+# and ownership changes the links themselves (a link to /etc/shadow stays one).
+for p in "$DIR" "$DIR/data" "$DIR/data/settings.json"; do
+    [ -L "$p" ] && die "$p is a symbolic link: not touched, look at it first"
+done
 FRESH=1
 [ -e "$DIR/data/settings.json" ] && FRESH=0
 [ "$SYSTEMD" = 1 ] && systemctl stop $SVC 2>/dev/null || true
 mkdir -p "$DIR/data"
-cp -R "$TMP/x/MagicDAB/." "$DIR/"
+for f in "$TMP/x/MagicDAB/"* "$TMP/x/MagicDAB/".[!.]*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    name=${f##*/}
+    # (the settings and the station list are in data: never the package's)
+    [ "$name" = data ] && continue
+    rm -rf "${DIR:?}/$name"
+    # (-T: a link to a folder put there meanwhile is replaced or refused, never entered)
+    mv -T "$f" "$DIR/$name"
+done
 if [ "$FRESH" = 1 ]; then
     # a new installation: the setup wizard at the first visit, and updates by
     # themselves (the program's own default is off)
@@ -334,7 +357,7 @@ if [ "$FRESH" = 1 ]; then
     chmod 600 "$DIR/data/settings.json"
 fi
 # (the program replaces its own files when it updates)
-chown -R $SVC:$SVC "$DIR"
+chown -R -h $SVC:$SVC "$DIR"
 chmod 755 "$DIR" "$DIR/magicdab"
 
 # tuners for the service's user: RTL-SDR, HackRF One, DTR-100

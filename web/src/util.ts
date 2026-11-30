@@ -1,6 +1,14 @@
 import type { AudioFormat, Component, Ensemble, Service } from './types'
 import { saveInApp } from './desktop'
 
+/** An address of this server ("/background/…") relative to the page, which
+ *  may be under a path of a reverse proxy (docs/embedding.md). */
+export function pageUrl(u: string): string
+export function pageUrl(u: string | undefined): string | undefined
+export function pageUrl(u: string | undefined) {
+  return u && u.startsWith('/') && !u.startsWith('//') ? location.pathname.replace(/[^/]*$/, '') + u.slice(1) : u
+}
+
 export function mhz(khz: number) {
   return (khz / 1000).toFixed(3)
 }

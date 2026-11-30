@@ -119,6 +119,9 @@ function handleText(m: any) {
     case 'listenerList':
       st.set({ listenerList: { clients: m.clients ?? [], self: m.self } })
       break
+    case 'apiTokens':
+      st.set({ apiTokens: m.tokens ?? [], apiCreated: m.created ?? null })
+      break
     case 'state':
       st.set({ state: m, listeners: m.listeners })
       break

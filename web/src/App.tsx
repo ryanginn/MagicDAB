@@ -10,7 +10,7 @@ import { useT, weekday } from './i18n'
 import { setVolume, toggleMute, toggleAudio, logout, stopScan, tuningLocked, setAntenna } from './actions'
 import { setSubscriptions, send, reconnectAfterKick } from './ws'
 import { SignalBars, Logo, useDismiss, Markdown, MagicDabLogo } from './components/common'
-import { signalLevel, dlsKey, playingService } from './util'
+import { signalLevel, dlsKey, playingService, pageUrl } from './util'
 import { useAnnouncementReturn } from './announcements'
 import { ScanStatus, useMayStopScan } from './components/ScanStatus'
 import { JournalineDialog } from './components/Journaline'
@@ -362,7 +362,7 @@ function Latency() {
  * loaded: drawn darkened, the surfaces over it become translucent.
  */
 function Background() {
-  const url = useStore((s) => s.hello?.backgroundImage)
+  const url = pageUrl(useStore((s) => s.hello?.backgroundImage))
   const show = useStore((s) => s.showBackground)
   const [loaded, setLoaded] = useState<string | null>(null)
   useEffect(() => {

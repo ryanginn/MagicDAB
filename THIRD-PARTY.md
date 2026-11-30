@@ -74,7 +74,7 @@ carry these source archives).
 ## Web interface (JavaScript, in the bundle)
 
 - **MIT**: @wasm-audio-decoders/common 9.0.7, flag-icons 7.6.0, js-tokens 4.0.0, loose-envify 1.4.0, opus-decoder 0.7.12, react 18.3.1, react-dom 18.3.1, scheduler 0.23.2, simple-yenc 1.0.4, zustand 5.0.16
-- **Apache-2.0**: @eshaz/web-worker 1.2.2
+- **Apache-2.0**: @eshaz/web-worker 1.2.2, swagger-ui-dist 5.34.1 (Swagger UI of the API page `api-docs.html`; it bundles libraries of its own, listed in its LICENSE and NOTICE)
 - **BSD-2-Clause**: leaflet 1.9.4
 - **ISC**: lucide-react 1.62.0
 

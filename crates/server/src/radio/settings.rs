@@ -260,6 +260,9 @@ impl Radio {
                 }
             }
         }
+        if let Some(v) = s.get("apiPublicRead").and_then(|v| v.as_bool()) {
+            self.settings.api_public_read = v;
+        }
         if let Some(v) = s.get("channelMaps") {
             if let Ok(mut maps) = serde_json::from_value::<Vec<config::ChannelMap>>(v.clone()) {
                 for m in maps.iter_mut() {
@@ -356,11 +359,14 @@ impl Radio {
         }
         self.apply_access_settings(s);
         self.apply_gate_settings(s);
+        // (the API's reading without a token: not on a private server, its gate shows nothing)
+        crate::api::set_public_read(self.settings.api_public_read && self.settings.public_server);
         if let Some(v) = s.get("serverMap") {
             crate::servermap::apply(&mut self.settings.server_map, v);
         }
         // (the Android app: another input than its stick stays out)
         self.settings.phone_only(cfg!(target_os = "android"));
+        self.settings.embedded(crate::embed::embedded());
         // (also after a new location, tunnel or name)
         self.server_map.configure(crate::servermap::Target::from_settings(&self.settings), s.get("serverMap").is_some());
         self.store.save(&self.settings);

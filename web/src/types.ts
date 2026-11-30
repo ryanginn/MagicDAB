@@ -7,6 +7,8 @@ export interface ChannelInfo {
 
 export interface Hello {
   description?: string
+  /** inside another program (embed.rs): no tunnel or server map of its own */
+  embedded?: boolean
   /** the program can play the sound itself (a page on its computer: speaker.rs) */
   speaker?: boolean
   /** the main receiver's stations also through /audio/<SId> (audio/shared.ts) */
@@ -858,4 +860,14 @@ export interface AnnLogEntry {
   types: string[]
   subch: number
   service: string | null
+}
+
+/** A token of the REST API (crates/server/src/api.rs), without its secret. */
+export interface ApiToken {
+  id: string
+  name: string
+  scope: 'read' | 'tune' | 'admin'
+  created: number
+  lastUsed: number | null
+  lastAddress: string | null
 }

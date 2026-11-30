@@ -1,0 +1,642 @@
+//! REST API v1 (`/api/v1/…`, JSON) for scripts and other programs: the
+//! receiver's state, multiplex, stations, slides and logos, tuning, the
+//! sources of the channels. Described for Swagger UI in `openapi.json`
+//! (`/api/v1/openapi.json`, the page `api-docs.html`).
+//!
+//! Callers bring a token (`Authorization: Bearer mdab_…`) that the admin made
+//! in Settings > API, with one of three levels: read < tune < admin. The
+//! program in front of an embedded MagicDAB (embed.rs) may use its proxy
+//! secret instead: admin. Tokens are kept as SHA-256 of the secret only
+//! (data/api-tokens.json): the secret is shown once, when it is made.
+
+use crate::radio::{ApiReply, ApiRequest, Command};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+const FILE: &str = "api-tokens.json";
+const TOKENS_MAX: usize = 50;
+const NAME_MAX: usize = 60;
+/// A token's last use is written down at most this often.
+const USE_NOTE: i64 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Read,
+    Tune,
+    Admin,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Token {
+    id: String,
+    name: String,
+    scope: Scope,
+    /// SHA-256 (hex) of the whole secret.
+    hash: String,
+    created: i64,
+    #[serde(default)]
+    last_used: Option<i64>,
+    #[serde(default)]
+    last_address: Option<String>,
+}
+
+struct Store {
+    path: PathBuf,
+    tokens: RwLock<Vec<Token>>,
+}
+
+static STORE: OnceLock<Store> = OnceLock::new();
+static STARTED: OnceLock<Instant> = OnceLock::new();
+/// Settings > API > Read without a token (config.rs `api_public_read`).
+static PUBLIC_READ: AtomicBool = AtomicBool::new(false);
+
+/// The reading of the API open to anyone, or not (from the settings).
+pub fn set_public_read(on: bool) {
+    if PUBLIC_READ.swap(on, Ordering::Relaxed) != on {
+        log::info!("API: reading {}", if on { "open without a token" } else { "with a token only" });
+    }
+}
+
+/// The tokens of the data folder, once at the start.
+pub fn init(data_dir: &std::path::Path) {
+    let _ = STARTED.set(Instant::now());
+    let path = data_dir.join(FILE);
+    let tokens: Vec<Token> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if !tokens.is_empty() {
+        log::info!("API: {} token(s)", tokens.len());
+    }
+    let _ = STORE.set(Store { path, tokens: RwLock::new(tokens) });
+}
+
+/// Seconds since the program started.
+pub fn uptime() -> u64 {
+    STARTED.get().map(|s| s.elapsed().as_secs()).unwrap_or(0)
+}
+
+fn save(store: &Store, tokens: &[Token]) {
+    match serde_json::to_vec_pretty(tokens) {
+        Ok(data) => {
+            if let Err(e) = crate::config::write_private(&store.path, &data) {
+                log::warn!("API: cannot write {}: {e}", store.path.display());
+            }
+        }
+        Err(e) => log::warn!("API: tokens not written: {e}"),
+    }
+}
+
+fn sha256_hex(s: &str) -> String {
+    Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn random_text(n: usize) -> String {
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    (0..n).map(|_| CHARS[rand::random::<u32>() as usize % CHARS.len()] as char).collect()
+}
+
+/// The tokens for Settings > API (without their hashes).
+pub fn list_json() -> Value {
+    let Some(store) = STORE.get() else { return json!([]) };
+    let list: Vec<Value> = store
+        .tokens
+        .read()
+        .iter()
+        .map(|t| json!({"id": t.id, "name": t.name, "scope": t.scope, "created": t.created, "lastUsed": t.last_used, "lastAddress": t.last_address}))
+        .collect();
+    json!(list)
+}
+
+/// A new token: its id and the secret, which nobody sees again.
+pub fn create(name: &str, scope: Scope) -> Result<(String, String), &'static str> {
+    let store = STORE.get().ok_or("api_tokens_unavailable")?;
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
+    if name.is_empty() {
+        return Err("api_token_name_needed");
+    }
+    let mut tokens = store.tokens.write();
+    if tokens.len() >= TOKENS_MAX {
+        return Err("api_tokens_full");
+    }
+    let id = loop {
+        let id = random_text(8).to_ascii_lowercase();
+        if !tokens.iter().any(|t| t.id == id) {
+            break id;
+        }
+    };
+    let secret = format!("mdab_{id}_{}", random_text(40));
+    tokens.push(Token {
+        id: id.clone(),
+        name,
+        scope,
+        hash: sha256_hex(&secret),
+        created: chrono::Utc::now().timestamp(),
+        last_used: None,
+        last_address: None,
+    });
+    save(store, &tokens);
+    Ok((id, secret))
+}
+
+pub fn delete(id: &str) -> Option<String> {
+    let store = STORE.get()?;
+    let mut tokens = store.tokens.write();
+    let i = tokens.iter().position(|t| t.id == id)?;
+    let t = tokens.remove(i);
+    save(store, &tokens);
+    Some(t.name)
+}
+
+/// The caller with the proxy secret (embed.rs).
+const FRONT: &str = "the program in front";
+
+/// Who calls, with which level: the proxy secret (embed.rs) or a token.
+fn caller(headers: &HeaderMap, address: &str) -> Option<(Scope, String)> {
+    if crate::embed::proxy_admin(headers) {
+        return Some((Scope::Admin, FRONT.into()));
+    }
+    let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    let secret = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))?.trim();
+    let id = secret.strip_prefix("mdab_")?.split('_').next()?;
+    let store = STORE.get()?;
+    let hash = sha256_hex(secret);
+    let now = chrono::Utc::now().timestamp();
+    let (scope, name, note) = {
+        let tokens = store.tokens.read();
+        let t = tokens.iter().find(|t| t.id == id)?;
+        if !same(hash.as_bytes(), t.hash.as_bytes()) {
+            return None;
+        }
+        let note = t.last_used.is_none_or(|u| now - u >= USE_NOTE) || t.last_address.as_deref() != Some(address);
+        (t.scope, t.name.clone(), note)
+    };
+    if note {
+        let mut tokens = store.tokens.write();
+        if let Some(t) = tokens.iter_mut().find(|t| t.id == id) {
+            t.last_used = Some(now);
+            t.last_address = Some(address.to_string());
+        }
+        save(store, &tokens);
+    }
+    Some((scope, format!("token \"{name}\"")))
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn json_error(code: StatusCode, message: &str) -> Response {
+    (code, Json(json!({ "error": message }))).into_response()
+}
+
+#[derive(Clone)]
+struct ApiState {
+    radio: crossbeam_channel::Sender<Command>,
+}
+
+/// Why a call gets no answer of the receiver.
+enum Denied {
+    NoToken,
+    Level,
+    /// Over the budget of its token or address.
+    TooMany,
+    /// `WAITING_MAX` calls wait for the radio thread already.
+    Busy,
+    NotRunning,
+    NoAnswer,
+}
+
+impl IntoResponse for Denied {
+    fn into_response(self) -> Response {
+        match self {
+            Denied::NoToken => json_error(StatusCode::UNAUTHORIZED, "a token is needed: Authorization: Bearer mdab_… (Settings > API)"),
+            Denied::Level => json_error(StatusCode::FORBIDDEN, "the token's level is too low for this"),
+            Denied::TooMany => json_error(StatusCode::TOO_MANY_REQUESTS, "too many calls: at most 10 a second"),
+            Denied::Busy => json_error(StatusCode::SERVICE_UNAVAILABLE, "the receiver is busy with other calls: try again in a moment"),
+            Denied::NotRunning => json_error(StatusCode::SERVICE_UNAVAILABLE, "the receiver is not running"),
+            Denied::NoAnswer => json_error(StatusCode::GATEWAY_TIMEOUT, "the receiver did not answer"),
+        }
+    }
+}
+
+/// The caller may do this (who it is, for the log), or why not.
+fn allow(headers: &HeaderMap, address: &str, need: Scope) -> Result<(Scope, String), Denied> {
+    match caller(headers, address) {
+        Some((scope, who)) if scope >= need => Ok((scope, who)),
+        Some(_) => Err(Denied::Level),
+        // (Settings > API > Read without a token)
+        None if need == Scope::Read && PUBLIC_READ.load(Ordering::Relaxed) => Ok((Scope::Read, "anyone".into())),
+        None => Err(Denied::NoToken),
+    }
+}
+
+/// The address of the caller (for the token list), as access.rs takes it.
+fn address(headers: &HeaderMap, addr: std::net::SocketAddr) -> String {
+    crate::client_addr(headers, addr).to_string()
+}
+
+/// Calls waiting for the radio thread at once; more get 503 at once, so that
+/// its queue does not grow and the listeners keep their sound (48 parallel
+/// calls without it took a third of a listener's packets).
+const WAITING_MAX: usize = 4;
+/// Calls a second for each token and each address, and the burst allowed.
+const RATE: f64 = 10.0;
+const BURST: f64 = 20.0;
+/// Answers built of the whole multiplex are kept this long for the next caller.
+const KEEP: Duration = Duration::from_secs(1);
+
+static WAITING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(WAITING_MAX);
+
+/// The budget of a token or an address: whether one more call fits now.
+fn spend(key: &str) -> bool {
+    static BUCKETS: OnceLock<parking_lot::Mutex<HashMap<String, (f64, Instant)>>> = OnceLock::new();
+    let mut b = BUCKETS.get_or_init(Default::default).lock();
+    let now = Instant::now();
+    if b.len() > 10_000 {
+        b.retain(|_, (_, t)| now.duration_since(*t) < Duration::from_secs(10));
+    }
+    let (left, at) = b.entry(key.to_string()).or_insert((BURST, now));
+    *left = (*left + now.duration_since(*at).as_secs_f64() * RATE).min(BURST);
+    *at = now;
+    if *left >= 1.0 {
+        *left -= 1.0;
+        true
+    } else {
+        false
+    }
+}
+
+/// A refused call into the log, at most once a minute for an address (a
+/// guessed or revoked token is seen, a flood does not fill the log).
+fn note_refused(address: &str, why: &str) {
+    static LAST: OnceLock<parking_lot::Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    let mut last = LAST.get_or_init(Default::default).lock();
+    let now = Instant::now();
+    if last.len() > 10_000 {
+        last.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
+    }
+    if last.get(address).is_none_or(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+        last.insert(address.to_string(), now);
+        log::warn!("API: {address} refused ({why}; once a minute in the log)");
+    }
+}
+
+/// Answers kept for `KEEP`, by what was asked.
+fn kept(key: &str) -> Option<ApiReply> {
+    let c = cache().lock();
+    c.get(key).filter(|(t, _)| t.elapsed() < KEEP).map(|(_, r)| r.clone())
+}
+
+fn keep(key: String, reply: &ApiReply) {
+    let mut c = cache().lock();
+    c.retain(|_, (t, _)| t.elapsed() < KEEP);
+    c.insert(key, (Instant::now(), reply.clone()));
+}
+
+fn cache() -> &'static parking_lot::Mutex<HashMap<String, (Instant, ApiReply)>> {
+    static CACHE: OnceLock<parking_lot::Mutex<HashMap<String, (Instant, ApiReply)>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Who calls, as allowed for this call.
+struct Caller {
+    scope: Scope,
+    /// For the log: the token's name and the address.
+    who: String,
+}
+
+/// Checks the caller and its budget: the caller, or the answer that refuses it.
+fn admit(headers: &HeaderMap, ci: &Ci, need: Scope) -> Result<Caller, Denied> {
+    let ip = address(headers, ci.0);
+    let (scope, who) = match allow(headers, &ip, need) {
+        Ok(c) => c,
+        Err(d) => {
+            note_refused(&ip, if matches!(d, Denied::NoToken) { "no valid token" } else { "level too low" });
+            return Err(d);
+        }
+    };
+    // (each token and each address its own budget: a token shared by many
+    // addresses, or many tokens from one, are held up alike; the program in
+    // front, with the users of its own behind one name, is held by
+    // WAITING_MAX alone)
+    let front = who == FRONT;
+    if !front && (!spend(&format!("a {ip}")) || (who != "anyone" && !spend(&format!("t {who}")))) {
+        return Err(Denied::TooMany);
+    }
+    Ok(Caller { scope, who: format!("{who} from {ip}") })
+}
+
+/// The answer of the radio thread, from the kept ones when `key` is given
+/// and one is fresh.
+async fn fetch(st: &ApiState, req: ApiRequest, key: Option<String>) -> Result<ApiReply, Denied> {
+    if let Some(r) = key.as_deref().and_then(kept) {
+        return Ok(r);
+    }
+    let Ok(_permit) = WAITING.try_acquire() else {
+        return Err(Denied::Busy);
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if st.radio.send(Command::Api(req, tx)).is_err() {
+        return Err(Denied::NotRunning);
+    }
+    match tokio::time::timeout(Duration::from_secs(10), rx).await {
+        Ok(Ok(r)) => {
+            if let Some(k) = key {
+                keep(k, &r);
+            }
+            Ok(r)
+        }
+        _ => Err(Denied::NoAnswer),
+    }
+}
+
+async fn respond(r: ApiReply) -> Response {
+    match r {
+        ApiReply::Json(204, _) => StatusCode::NO_CONTENT.into_response(),
+        ApiReply::Json(code, v) => (StatusCode::from_u16(code).unwrap_or(StatusCode::OK), Json(v)).into_response(),
+        ApiReply::Bytes(mime, data) => ([(header::CONTENT_TYPE, mime)], data.to_vec()).into_response(),
+        // (read here, not in the radio thread)
+        ApiReply::File(mime, path) => match tokio::fs::read(&path).await {
+            Ok(data) => ([(header::CONTENT_TYPE, mime)], data).into_response(),
+            Err(_) => json_error(StatusCode::NOT_FOUND, "no logo of this service"),
+        },
+    }
+}
+
+/// A call: the caller and its budget checked, the radio thread asked (or a
+/// kept answer taken).
+async fn call(
+    st: &ApiState,
+    headers: &HeaderMap,
+    ci: &Ci,
+    need: Scope,
+    req: impl FnOnce(&Caller) -> ApiRequest,
+    key: Option<String>,
+) -> Response {
+    let c = match admit(headers, ci, need) {
+        Ok(c) => c,
+        Err(d) => return d.into_response(),
+    };
+    finish(st, req(&c), key).await
+}
+
+async fn finish(st: &ApiState, req: ApiRequest, key: Option<String>) -> Response {
+    match fetch(st, req, key).await {
+        Ok(r) => respond(r).await,
+        Err(d) => d.into_response(),
+    }
+}
+
+/// Whether the multiplex received now carries the station (`wide`: or the
+/// station list knows it), from the kept answers: an SId made up for each
+/// call does not reach the radio thread.
+async fn known(st: &ApiState, sid: u32, wide: bool) -> Result<bool, Denied> {
+    let has = |v: &Value| v.as_array().is_some_and(|l| l.iter().any(|s| s["sid"].as_u64() == Some(u64::from(sid))));
+    if let ApiReply::Json(_, v) = fetch(st, ApiRequest::Services { all: false }, Some("services false".into())).await? {
+        if has(&v) {
+            return Ok(true);
+        }
+    }
+    if wide {
+        if let ApiReply::Json(_, v) = fetch(st, ApiRequest::Services { all: true }, Some("services true".into())).await? {
+            return Ok(v["ensembles"].as_array().is_some_and(|l| l.iter().any(|e| has(&e["services"]))));
+        }
+    }
+    Ok(false)
+}
+
+/// An SId as the interface writes it (hex, "4C7E" or "0x4C7E").
+fn sid(s: &str) -> Option<u32> {
+    let s = s.trim();
+    let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+    if s.is_empty() || s.len() > 8 {
+        return None;
+    }
+    u32::from_str_radix(s, 16).ok()
+}
+
+type Ci = axum::extract::ConnectInfo<std::net::SocketAddr>;
+
+fn yes(v: Option<&str>) -> bool {
+    v.is_some_and(|v| matches!(v, "1" | "true" | "yes"))
+}
+
+macro_rules! read_endpoint {
+    ($name:ident, $req:expr, $key:expr) => {
+        async fn $name(State(st): State<ApiState>, ci: Ci, headers: HeaderMap) -> Response {
+            call(&st, &headers, &ci, Scope::Read, |_| $req, Some($key.into())).await
+        }
+    };
+}
+
+read_endpoint!(status, ApiRequest::Status, "status");
+read_endpoint!(channels, ApiRequest::Channels, "channels");
+read_endpoint!(ensemble, ApiRequest::Ensemble, "ensemble");
+read_endpoint!(signal, ApiRequest::Signal, "signal");
+read_endpoint!(tii, ApiRequest::Tii, "tii");
+
+#[derive(Deserialize)]
+struct FlagQuery {
+    #[serde(default)]
+    all: Option<String>,
+}
+
+async fn services(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, Query(q): Query<FlagQuery>) -> Response {
+    let all = yes(q.all.as_deref());
+    call(&st, &headers, &ci, Scope::Read, |_| ApiRequest::Services { all }, Some(format!("services {all}"))).await
+}
+
+macro_rules! service_endpoint {
+    ($name:ident, $make:expr, $what:expr, $wide:expr) => {
+        async fn $name(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, Path(id): Path<String>) -> Response {
+            if let Err(d) = admit(&headers, &ci, Scope::Read) {
+                return d.into_response();
+            }
+            let Some(sid) = sid(&id) else { return json_error(StatusCode::BAD_REQUEST, "an SId in hex, e.g. 4C7E") };
+            match known(&st, sid, $wide).await {
+                Ok(true) => finish(&st, ($make)(sid), Some(format!("{} {sid:X}", $what))).await,
+                Ok(false) => json_error(StatusCode::NOT_FOUND, "no such service on the multiplex received now"),
+                Err(d) => d.into_response(),
+            }
+        }
+    };
+}
+
+service_endpoint!(service, |sid| ApiRequest::Service { sid }, "service", false);
+service_endpoint!(slide, |sid| ApiRequest::Slide { sid }, "slide", false);
+// (a logo also of a station of another multiplex heard before)
+service_endpoint!(logo, |sid| ApiRequest::Logo { sid }, "logo", true);
+
+async fn sources(State(st): State<ApiState>, ci: Ci, headers: HeaderMap) -> Response {
+    call(&st, &headers, &ci, Scope::Admin, |_| ApiRequest::Sources, None).await
+}
+
+#[derive(Deserialize)]
+struct SourceBody {
+    url: String,
+}
+
+async fn set_source(
+    State(st): State<ApiState>,
+    ci: Ci,
+    headers: HeaderMap,
+    Path(channel): Path<String>,
+    body: Result<Json<SourceBody>, JsonRejection>,
+) -> Response {
+    // (the caller first: a refused one learns nothing of the body, and is counted)
+    let c = match admit(&headers, &ci, Scope::Admin) {
+        Ok(c) => c,
+        Err(d) => return d.into_response(),
+    };
+    let Ok(Json(body)) = body else { return json_error(StatusCode::BAD_REQUEST, "a body {\"url\": \"edi+tcp://host:port\"} is needed") };
+    finish(&st, ApiRequest::SetSource { channel, url: body.url, who: c.who }, None).await
+}
+
+async fn remove_source(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, Path(channel): Path<String>) -> Response {
+    call(&st, &headers, &ci, Scope::Admin, |c| ApiRequest::RemoveSource { channel, who: c.who.clone() }, None).await
+}
+
+#[derive(Deserialize)]
+struct TuneBody {
+    #[serde(default)]
+    channel: Option<String>,
+    /// hex text ("4C7E") or a number
+    #[serde(default)]
+    sid: Option<Value>,
+}
+
+async fn tune(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, body: Result<Json<TuneBody>, JsonRejection>) -> Response {
+    let c = match admit(&headers, &ci, Scope::Tune) {
+        Ok(c) => c,
+        Err(d) => return d.into_response(),
+    };
+    let Ok(Json(body)) = body else {
+        return json_error(StatusCode::BAD_REQUEST, "a body {\"channel\": \"11D\", \"sid\": \"4C7E\"} is needed");
+    };
+    let sid = match &body.sid {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => match sid(s) {
+            Some(v) => Some(v),
+            None => return json_error(StatusCode::BAD_REQUEST, "an SId in hex, e.g. \"4C7E\""),
+        },
+        Some(Value::Number(n)) => match n.as_u64().and_then(|v| u32::try_from(v).ok()) {
+            Some(v) => Some(v),
+            None => return json_error(StatusCode::BAD_REQUEST, "an SId in hex, e.g. \"4C7E\""),
+        },
+        Some(_) => return json_error(StatusCode::BAD_REQUEST, "an SId in hex, e.g. \"4C7E\""),
+    };
+    let admin = c.scope == Scope::Admin;
+    finish(&st, ApiRequest::Tune { channel: body.channel, sid, who: c.who, admin }, None).await
+}
+
+#[derive(Deserialize)]
+struct ScanBody {
+    action: String,
+}
+
+async fn scan(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, body: Result<Json<ScanBody>, JsonRejection>) -> Response {
+    let c = match admit(&headers, &ci, Scope::Tune) {
+        Ok(c) => c,
+        Err(d) => return d.into_response(),
+    };
+    let start = match body.as_ref().ok().map(|b| b.0.action.as_str()) {
+        Some("start") => true,
+        Some("stop") => false,
+        _ => return json_error(StatusCode::BAD_REQUEST, "a body {\"action\": \"start\"} or {\"action\": \"stop\"} is needed"),
+    };
+    let admin = c.scope == Scope::Admin;
+    finish(&st, ApiRequest::Scan { start, who: c.who, admin }, None).await
+}
+
+/// The description for Swagger UI and other tools, with this version.
+async fn openapi() -> Response {
+    let spec = include_str!("openapi.json").replace("\"version\": \"0\"", &format!("\"version\": \"{}\"", crate::radio::VERSION));
+    ([(header::CONTENT_TYPE, "application/json")], spec).into_response()
+}
+
+/// The routes under /api/v1.
+pub fn router(radio: crossbeam_channel::Sender<Command>) -> Router {
+    Router::new()
+        .route("/openapi.json", get(openapi))
+        // (relative: the page may be under a path of a proxy, embed.rs)
+        .route("/docs", get(|| async { Redirect::to("../../api-docs.html") }))
+        .route("/status", get(status))
+        .route("/channels", get(channels))
+        .route("/sources", get(sources))
+        .route("/sources/{channel}", put(set_source).delete(remove_source))
+        .route("/ensemble", get(ensemble))
+        .route("/services", get(services))
+        .route("/services/{sid}", get(service))
+        .route("/services/{sid}/slide", get(slide))
+        .route("/services/{sid}/logo", get(logo))
+        .route("/signal", get(signal))
+        .route("/tii", get(tii))
+        .route("/tune", post(tune))
+        .route("/scan", post(scan))
+        .fallback(|| async { json_error(StatusCode::NOT_FOUND, "no such endpoint (see /api/v1/openapi.json)") })
+        .with_state(ApiState { radio })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sids_are_hex() {
+        assert_eq!(sid("4C7E"), Some(0x4C7E));
+        assert_eq!(sid("0x4c7e"), Some(0x4C7E));
+        assert_eq!(sid("E1C2D3F4"), Some(0xE1C2D3F4));
+        assert_eq!(sid(""), None);
+        assert_eq!(sid("123456789"), None);
+        assert_eq!(sid("zz"), None);
+    }
+
+    #[test]
+    fn reading_without_a_token_when_the_settings_open_it() {
+        let h = HeaderMap::new();
+        assert!(matches!(allow(&h, "192.0.2.1", Scope::Read), Err(Denied::NoToken)));
+        set_public_read(true);
+        assert!(allow(&h, "192.0.2.1", Scope::Read).is_ok());
+        assert!(matches!(allow(&h, "192.0.2.1", Scope::Tune), Err(Denied::NoToken)));
+        assert!(matches!(allow(&h, "192.0.2.1", Scope::Admin), Err(Denied::NoToken)));
+        set_public_read(false);
+        assert!(matches!(allow(&h, "192.0.2.1", Scope::Read), Err(Denied::NoToken)));
+    }
+
+    #[test]
+    fn a_burst_then_ten_a_second() {
+        let key = "test budget";
+        let ok = (0..30).filter(|_| spend(key)).count();
+        assert_eq!(ok, BURST as usize);
+        std::thread::sleep(Duration::from_millis(250));
+        // (a quarter of a second: two or three more)
+        let more = (0..10).filter(|_| spend(key)).count();
+        assert!((2..=3).contains(&more), "{more}");
+    }
+
+    #[test]
+    fn levels_are_ordered() {
+        assert!(Scope::Admin > Scope::Tune && Scope::Tune > Scope::Read);
+        assert_eq!(serde_json::to_value(Scope::Tune).unwrap(), json!("tune"));
+    }
+
+    #[test]
+    fn the_spec_is_json() {
+        let v: Value = serde_json::from_str(include_str!("openapi.json")).unwrap();
+        assert_eq!(v["openapi"].as_str().map(|s| &s[..2]), Some("3."));
+        assert_eq!(v["info"]["version"], json!("0"));
+    }
+}
