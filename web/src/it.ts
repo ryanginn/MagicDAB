@@ -846,7 +846,7 @@ export const it = {
   setup_dev_rtlsdr: "Chiavetta RTL-SDR (USB)",
   setup_dev_rtlsdr_help: "Una chiavetta DVB-T o un dongle RTL-SDR Blog collegato a questo computer.",
   setup_dev_rtltcp: "Server rtl_tcp (rete)",
-  setup_dev_rtltcp_help: "Una chiavetta su un altro computer, condivisa con rtl_tcp. Con essa MagicDAB resta su un canale (5A, o quello dato con --channel).",
+  setup_dev_rtltcp_help: "Una chiavetta su un altro computer, condivisa con rtl_tcp. MagicDAB la sintonizza come una propria; un server senza sintonizzatore (ad es. un modulatore) resta su un canale (5A, o il canale fisso).",
   overload: "Questo computer non sta dietro al ricevitore: si perde il {lost}% del segnale (buchi nell'audio).",
   overload_cpu: "Questo computer non sta dietro al ricevitore: si perde il {lost}% del segnale, il ricevitore usa il {cpu}% di un processore.",
   dev_unavailable: "Nessun sintonizzatore",

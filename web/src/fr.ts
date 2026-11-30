@@ -847,7 +847,7 @@ export const fr = {
   setup_dev_rtlsdr: "Clé RTL-SDR (USB)",
   setup_dev_rtlsdr_help: "Une clé DVB-T ou un dongle RTL-SDR Blog branché sur cet ordinateur.",
   setup_dev_rtltcp: "Serveur rtl_tcp (réseau)",
-  setup_dev_rtltcp_help: "Une clé sur un autre ordinateur, partagée avec rtl_tcp. MagicDAB reste alors sur un seul canal (5A, ou celui donné avec --channel).",
+  setup_dev_rtltcp_help: "Une clé sur un autre ordinateur, partagée avec rtl_tcp. MagicDAB la règle comme la sienne ; un serveur sans tuner (p. ex. un modulateur) reste sur un seul canal (5A, ou le canal fixe).",
   overload: "Cet ordinateur n'arrive pas à traiter le signal assez vite. Perte de {lost} % du signal, entraînant des coupures audio.",
   overload_cpu: "Cet ordinateur n'arrive pas à traiter le signal assez vite. Perte de {lost} % du signal. Le récepteur utilise {cpu} % d'un cœur de processeur.",
   dev_unavailable: "Pas de tuner",

@@ -846,7 +846,7 @@ export const nl = {
   setup_dev_rtlsdr: "RTL-SDR-stick (USB)",
   setup_dev_rtlsdr_help: "Een DVB-T-stick of een RTL-SDR Blog-dongle in deze computer.",
   setup_dev_rtltcp: "rtl_tcp-server (netwerk)",
-  setup_dev_rtltcp_help: "Een stick in een andere computer, gedeeld met rtl_tcp. MagicDAB blijft daarmee op één kanaal (5A, of het kanaal dat met --channel is opgegeven).",
+  setup_dev_rtltcp_help: "Een stick in een andere computer, gedeeld met rtl_tcp. MagicDAB stemt hem af als een eigen stick; een server zonder tuner (bijv. een modulator) blijft op één kanaal (5A, of het vaste kanaal).",
   overload: "Deze computer kan de ontvanger niet bijhouden: {lost}% van het signaal gaat verloren (gaten in het geluid).",
   overload_cpu: "Deze computer kan de ontvanger niet bijhouden: {lost}% van het signaal gaat verloren, de ontvanger gebruikt {cpu}% van een processor.",
   dev_unavailable: "Geen tuner",

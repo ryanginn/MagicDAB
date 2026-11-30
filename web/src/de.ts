@@ -832,7 +832,7 @@ export const de = {
   setup_dev_rtlsdr: "RTL-SDR-Stick (USB)",
   setup_dev_rtlsdr_help: "Ein DVB-T-Stick oder RTL-SDR-Blog-Dongle, der an diesen Computer angeschlossen ist.",
   setup_dev_rtltcp: "rtl_tcp-Server (Netzwerk)",
-  setup_dev_rtltcp_help: "Ein Stick an einem anderen Computer, der über rtl_tcp freigegeben wird. MagicDAB bleibt damit auf einem Kanal (5A oder dem mit --channel angegebenen Kanal).",
+  setup_dev_rtltcp_help: "Ein Stick an einem anderen Computer, der über rtl_tcp freigegeben wird. MagicDAB stimmt ihn ab wie einen eigenen; ein Server ohne Tuner (z. B. ein Modulator) bleibt auf einem Kanal (5A oder dem festen Kanal).",
   overload: "Dieser Computer kommt beim Empfang nicht hinterher: {lost}% des Signals gehen verloren (Tonaussetzer).",
   overload_cpu: "Dieser Computer kommt beim Empfang nicht hinterher: {lost}% des Signals gehen verloren, der Empfänger benötigt {cpu}% einer CPU.",
   dev_unavailable: "Kein Tuner",

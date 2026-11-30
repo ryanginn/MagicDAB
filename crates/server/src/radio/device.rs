@@ -15,6 +15,13 @@ pub(super) fn open_device(config: &DeviceConfig, ppm: i32) -> Box<dyn InputDevic
     device
 }
 
+/// An rtl_tcp server far away whose header named no tuner (none at all, e.g.
+/// a modulator that streams one multiplex): it stays on one channel. Not
+/// known before it answered; rtl_tcp on this machine is a stick of its own.
+fn tcp_single_mux(device: &DeviceConfig, tcp_tuner: Option<bool>) -> bool {
+    matches!(device, DeviceConfig::RtlTcp { .. }) && !device.local_rtltcp() && tcp_tuner == Some(false)
+}
+
 impl Radio {
     pub(super) fn start_device(&mut self, freq_khz: u32) {
         let queue = self.rx.queue.clone();
@@ -75,6 +82,7 @@ impl Radio {
         if self.scan.is_some() {
             self.stop_scan();
         }
+        self.tcp_tuner = None;
         self.fixed_channel = self.compute_fixed_channel();
         if !matches!(self.settings.device, DeviceConfig::Dtr100) {
             self.dtr100 = None;
@@ -146,17 +154,7 @@ impl Radio {
             self.channel_arg.as_deref().unwrap_or("none"),
             self.service_lock.map(|s| format!("{s:X}")).unwrap_or_else(|| "none".into())
         );
-        let fixed = self.compute_fixed_channel();
-        if fixed != self.fixed_channel {
-            self.fixed_channel = fixed;
-            if let Some(ch) = self.fixed_channel.clone().filter(|ch| self.channel.as_deref() != Some(ch.as_str())) {
-                if self.scan.is_some() {
-                    self.stop_scan();
-                }
-                self.channel = None;
-                self.tune(&ch);
-            }
-        }
+        self.refresh_fixed_channel();
         if let Some(k) = self.service_lock.map(|sid| ServiceKey { sid, scids: 0 }) {
             if self.main_service != Some(k) {
                 self.main_service = Some(k);
@@ -172,13 +170,73 @@ impl Radio {
         self.broadcast_state();
     }
 
-    /// rtl_tcp servers usually stream one fixed multiplex (e.g. a modulator)
-    /// and recordings contain a single channel: such inputs stay on one channel.
-    /// (rtl_tcp on this machine is a stick of its own: it tunes.)
-    pub(super) fn compute_fixed_channel(&self) -> Option<String> {
-        if self.settings.device.local_rtltcp() {
-            return self.channel_arg.clone();
+    /// The fixed channel now (settings, input): the receiver goes there.
+    pub(super) fn refresh_fixed_channel(&mut self) {
+        let fixed = self.compute_fixed_channel();
+        if fixed == self.fixed_channel {
+            return;
         }
+        self.fixed_channel = fixed;
+        if let Some(ch) = self.fixed_channel.clone() {
+            if self.scan.is_some() {
+                self.stop_scan();
+            }
+            if self.channel.as_deref() != Some(ch.as_str()) {
+                self.channel = None;
+                self.tune(&ch);
+            }
+        }
+    }
+
+    /// Only the entries of `channel` in the service list: the others (e.g.
+    /// the same stream found on every channel by earlier scans) mean nothing
+    /// for an input with a single channel.
+    pub(super) fn keep_only_channel(&mut self, channel: &str) {
+        let n = self.service_list.ensembles.len();
+        self.service_list.ensembles.retain(|e| e.channel == channel);
+        if self.service_list.ensembles.len() != n {
+            self.service_list.save(&self.data_dir);
+            self.hub.broadcast_all(text(&self.service_list_json()));
+        }
+    }
+
+    /// The rtl_tcp server's header, once it answered: a tuner tunes like a
+    /// stick, a server without one stays on one channel.
+    pub(super) fn tcp_tuner_tick(&mut self) {
+        // (not while a recording or a stream mapped to the channel replaces it)
+        if !matches!(self.input, DeviceConfig::RtlTcp { .. }) || !self.device_running {
+            return;
+        }
+        let status = self.device.status();
+        if !status.connected {
+            return;
+        }
+        // (no header, or a tuner librtlsdr does not know: tuner None)
+        let tuner = status.tuner.is_some() && !status.headerless;
+        if self.tcp_tuner == Some(tuner) {
+            return;
+        }
+        self.tcp_tuner = Some(tuner);
+        match &status.tuner {
+            Some(t) if tuner => log::info!("rtl_tcp server with a tuner ({t}): it tunes"),
+            _ => log::info!("rtl_tcp server without a tuner (e.g. a modulator): it stays on one channel"),
+        }
+        let was = self.fixed_channel.clone();
+        self.refresh_fixed_channel();
+        if was.is_none() {
+            if let Some(ch) = self.fixed_channel.clone().filter(|_| tcp_single_mux(&self.settings.device, self.tcp_tuner)) {
+                self.keep_only_channel(&ch);
+            }
+        }
+        self.check_slots();
+        self.broadcast_state();
+    }
+
+    /// An rtl_tcp server with a tuner tunes like a stick (rtl_tcp on this
+    /// machine always does); one without (no header, e.g. a modulator)
+    /// streams one multiplex and recordings contain a single channel: such
+    /// inputs stay on one channel.
+    pub(super) fn compute_fixed_channel(&self) -> Option<String> {
         match self.settings.device {
             DeviceConfig::RawFile { .. } => self
                 .device
@@ -189,7 +247,9 @@ impl Radio {
                 .map(|c| c.to_string())
                 .or_else(|| self.channel_arg.clone())
                 .or_else(|| Some("5A".into())),
-            DeviceConfig::RtlTcp { .. } => self.channel_arg.clone().or_else(|| Some("5A".into())),
+            DeviceConfig::RtlTcp { .. } if tcp_single_mux(&self.settings.device, self.tcp_tuner) => {
+                self.channel_arg.clone().or_else(|| Some("5A".into()))
+            }
             _ => self.channel_arg.clone(),
         }
     }
@@ -507,5 +567,24 @@ impl Radio {
         let id = c.subch_id?;
         let sub = self.ensemble.subchannels.get(&id)?;
         (sub.bitrate > 0).then_some(dtr100input::Stream { subch: id, bitrate: sub.bitrate, dabplus: c.is_dabplus() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rtl_tcp_with_a_tuner_tunes() {
+        let far = DeviceConfig::RtlTcp { host: "192.168.1.10".into(), port: 1234 };
+        let here = DeviceConfig::RtlTcp { host: "127.0.0.1".into(), port: 1234 };
+        // (before the server answered, and with a tuner in its header)
+        assert!(!tcp_single_mux(&far, None));
+        assert!(!tcp_single_mux(&far, Some(true)));
+        // no tuner: one multiplex
+        assert!(tcp_single_mux(&far, Some(false)));
+        // rtl_tcp on this machine and other inputs tune
+        assert!(!tcp_single_mux(&here, Some(false)));
+        assert!(!tcp_single_mux(&DeviceConfig::default(), Some(false)));
     }
 }

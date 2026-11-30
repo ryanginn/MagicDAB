@@ -846,7 +846,7 @@ export const es = {
   setup_dev_rtlsdr: "Lápiz RTL-SDR (USB)",
   setup_dev_rtlsdr_help: "Un lápiz DVB-T o un dongle RTL-SDR Blog conectado a este ordenador.",
   setup_dev_rtltcp: "Servidor rtl_tcp (red)",
-  setup_dev_rtltcp_help: "Un lápiz en otro ordenador, compartido con rtl_tcp. Con él MagicDAB se queda en un canal (5A, o el indicado con --channel).",
+  setup_dev_rtltcp_help: "Un lápiz en otro ordenador, compartido con rtl_tcp. MagicDAB lo sintoniza como uno propio; un servidor sin sintonizador (p. ej. un modulador) se queda en un canal (5A, o el canal fijo).",
   overload: "Este ordenador no da abasto con el receptor: se pierde el {lost} % de la señal (cortes en el sonido).",
   overload_cpu: "Este ordenador no da abasto con el receptor: se pierde el {lost} % de la señal, el receptor usa el {cpu} % de un procesador.",
   dev_unavailable: "Sin sintonizador",

@@ -846,7 +846,7 @@ export const da = {
   setup_dev_rtlsdr: "RTL-SDR-stik (USB)",
   setup_dev_rtlsdr_help: "Et DVB-T-stik eller en RTL-SDR Blog-dongle sat i denne computer.",
   setup_dev_rtltcp: "rtl_tcp-server (netværk)",
-  setup_dev_rtltcp_help: "Et stik i en anden computer, delt med rtl_tcp. MagicDAB bliver på én kanal med det (5A, eller den der er angivet med --channel).",
+  setup_dev_rtltcp_help: "Et stik i en anden computer, delt med rtl_tcp. MagicDAB indstiller det som sit eget; en server uden tuner (f.eks. en modulator) bliver på én kanal (5A, eller den faste kanal).",
   overload: "Denne computer kan ikke følge med modtageren: {lost} % af signalet går tabt (huller i lyden).",
   overload_cpu: "Denne computer kan ikke følge med modtageren: {lost} % af signalet går tabt, modtageren bruger {cpu} % af en processor.",
   dev_unavailable: "Ingen tuner",

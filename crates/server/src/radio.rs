@@ -278,8 +278,13 @@ pub struct Radio {
     gain_seek: GainSeeker,
     /// Channel requested on the command line (`--channel`).
     channel_arg: Option<String>,
-    /// The only channel this input can be tuned to (rtl_tcp, recordings).
+    /// The only channel this input can be tuned to (an rtl_tcp server
+    /// without a tuner, recordings).
     fixed_channel: Option<String>,
+    /// What the rtl_tcp server's header said at the last connection: a tuner
+    /// (it tunes) or none (one multiplex, e.g. a modulator); None before it
+    /// answered.
+    tcp_tuner: Option<bool>,
     fig_cache: FigCache,
     last_fig_observe: Instant,
     /// ETI / EDI stream feeding the receiver (mapped channel).
@@ -626,6 +631,7 @@ impl Radio {
             gain_seek,
             channel_arg: fixed_channel.filter(|c| channel_frequency(c).is_some()),
             fixed_channel: None,
+            tcp_tuner: None,
             fig_cache,
             last_fig_observe: Instant::now(),
             eti_input: None,
@@ -726,13 +732,7 @@ impl Radio {
         self.fixed_channel = self.compute_fixed_channel();
         if let Some(ch) = self.fixed_channel.clone() {
             log::info!("input with a single channel: staying on {ch}");
-            // entries of other channels (e.g. the same stream found on every
-            // channel by earlier scans) are meaningless for such an input
-            let n = self.service_list.ensembles.len();
-            self.service_list.ensembles.retain(|e| e.channel == ch);
-            if self.service_list.ensembles.len() != n {
-                self.service_list.save(&self.data_dir);
-            }
+            self.keep_only_channel(&ch);
         }
         let start_channel = self
             .fixed_channel
@@ -1307,6 +1307,7 @@ impl Radio {
         self.check_services();
         self.side_tick();
         self.gps_tick();
+        self.tcp_tuner_tick();
         self.monitor_tick();
         self.monitor_push();
         self.playback_tick();
@@ -1473,9 +1474,11 @@ impl Radio {
                 self.signal = SignalInfo::default();
                 self.hub.broadcast_main(text(&self.signal_json()));
             }
-            // (a stick behind a local rtl_tcp may be tuned to an empty channel)
+            // (a tuner behind rtl_tcp may be tuned to an empty channel)
             let stalled = !self.signal.signal && self.tuned_at.elapsed() > Duration::from_secs(30) && self.scan.is_none();
-            let remote_tcp = matches!(self.settings.device, DeviceConfig::RtlTcp { .. }) && !self.settings.device.local_rtltcp();
+            let remote_tcp = matches!(self.settings.device, DeviceConfig::RtlTcp { .. })
+                && !self.settings.device.local_rtltcp()
+                && self.tcp_tuner != Some(true);
             if (!connected || quiet || (stalled && remote_tcp)) && self.last_reconnect.elapsed() > Duration::from_secs(20) {
                 self.last_reconnect = Instant::now();
                 let why = if !connected {

@@ -846,7 +846,7 @@ export const hr = {
   setup_dev_rtlsdr: "RTL-SDR stick (USB)",
   setup_dev_rtlsdr_help: "DVB-T stick ili RTL-SDR Blog dongle priključen na ovo računalo.",
   setup_dev_rtltcp: "rtl_tcp poslužitelj (mreža)",
-  setup_dev_rtltcp_help: "Stick u drugom računalu, dijeljen preko rtl_tcp. MagicDAB s njim ostaje na jednom kanalu (5A ili onom zadanom s --channel).",
+  setup_dev_rtltcp_help: "Stick u drugom računalu, dijeljen preko rtl_tcp. MagicDAB ga ugađa kao vlastiti; poslužitelj bez tunera (npr. modulator) ostaje na jednom kanalu (5A ili fiksnom kanalu).",
   overload: "Ovo računalo ne stiže pratiti prijamnik: gubi se {lost} % signala (prekidi u zvuku).",
   overload_cpu: "Ovo računalo ne stiže pratiti prijamnik: gubi se {lost} % signala, prijamnik uzima {cpu} % procesora.",
   dev_unavailable: "Nema tunera",

@@ -846,7 +846,7 @@ export const sk = {
   setup_dev_rtlsdr: "RTL-SDR (USB)",
   setup_dev_rtlsdr_help: "DVB-T kľúč alebo dongle RTL-SDR Blog zapojený do tohto počítača.",
   setup_dev_rtltcp: "Server rtl_tcp (sieť)",
-  setup_dev_rtltcp_help: "Kľúč v inom počítači, zdieľaný cez rtl_tcp. MagicDAB s ním zostáva na jednom kanáli (5A, alebo ten zadaný cez --channel).",
+  setup_dev_rtltcp_help: "Kľúč v inom počítači, zdieľaný cez rtl_tcp. MagicDAB ho ladí ako vlastný; server bez tunera (napr. modulátor) zostáva na jednom kanáli (5A, alebo pevnom kanáli).",
   overload: "Tento počítač nestíha prijímač: stráca sa {lost} % signálu (výpadky zvuku).",
   overload_cpu: "Tento počítač nestíha prijímač: stráca sa {lost} % signálu, prijímač berie {cpu} % procesora.",
   dev_unavailable: "Žiadny tuner",

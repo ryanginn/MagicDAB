@@ -846,7 +846,7 @@ export const bg = {
   setup_dev_rtlsdr: "RTL-SDR стик (USB)",
   setup_dev_rtlsdr_help: "DVB-T стик или RTL-SDR Blog донгъл, включен в този компютър.",
   setup_dev_rtltcp: "rtl_tcp сървър (мрежа)",
-  setup_dev_rtltcp_help: "Стик в друг компютър, споделен с rtl_tcp. С него MagicDAB остава на един канал (5A или зададения с --channel).",
+  setup_dev_rtltcp_help: "Стик в друг компютър, споделен с rtl_tcp. MagicDAB го настройва като свой; сървър без тунер (напр. модулатор) остава на един канал (5A или фиксирания канал).",
   overload: "Този компютър не смогва с приемника: губи се {lost} % от сигнала (прекъсвания в звука).",
   overload_cpu: "Този компютър не смогва с приемника: губи се {lost} % от сигнала, приемникът заема {cpu} % от процесор.",
   dev_unavailable: "Няма тунер",

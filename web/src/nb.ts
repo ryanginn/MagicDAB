@@ -846,7 +846,7 @@ export const nb = {
   setup_dev_rtlsdr: "RTL-SDR-pinne (USB)",
   setup_dev_rtlsdr_help: "En DVB-T-pinne eller en RTL-SDR Blog-dongle koblet til denne datamaskinen.",
   setup_dev_rtltcp: "rtl_tcp-server (nettverk)",
-  setup_dev_rtltcp_help: "En pinne i en annen datamaskin, delt med rtl_tcp. MagicDAB blir på én kanal med den (5A, eller den som er gitt med --channel).",
+  setup_dev_rtltcp_help: "En pinne i en annen datamaskin, delt med rtl_tcp. MagicDAB stiller den inn som sin egen; en server uten tuner (f.eks. en modulator) blir på én kanal (5A, eller den faste kanalen).",
   overload: "Denne datamaskinen henger ikke med mottakeren: {lost} % av signalet går tapt (hull i lyden).",
   overload_cpu: "Denne datamaskinen henger ikke med mottakeren: {lost} % av signalet går tapt, mottakeren bruker {cpu} % av en prosessor.",
   dev_unavailable: "Ingen tuner",
