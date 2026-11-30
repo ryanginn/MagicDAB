@@ -467,6 +467,23 @@ a {
   cursor: pointer;
 }
 
+/* the tuner lock next to the antenna: on (only the admin changes the multiplex) or off */
+.statusbar .lock-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.statusbar .icon-btn.lock-chip svg {
+  width: 15px;
+  height: 15px;
+}
+
+.statusbar .icon-btn.lock-chip.on {
+  color: var(--accent);
+}
+
 .statusbar .center {
   flex: 1;
   text-align: center;

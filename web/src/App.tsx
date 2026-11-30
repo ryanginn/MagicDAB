@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Headphones, Layers, CalendarClock, GalleryVerticalEnd, MapPinned, ScanSearch, AudioWaveform, SlidersHorizontal,
   Ellipsis, Volume2, VolumeX, ScrollText, Info as InfoIcon, LogIn, LogOut, Play, Square, Users, Radio, FileCode2, X, RadioReceiver, Link2,
-  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power, Antenna, AudioLines,
+  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power, Antenna, AudioLines, Lock, LockOpen,
 } from 'lucide-react'
 import { useStore, type View } from './store'
 import { androidApp, desktop, desktopToken, installApk } from './desktop'
 import { useT, weekday } from './i18n'
-import { setVolume, toggleMute, toggleAudio, logout, stopScan, tuningLocked, setAntenna } from './actions'
+import { setVolume, toggleMute, toggleAudio, logout, stopScan, tuningLocked, setAntenna, saveSettings } from './actions'
 import { setSubscriptions, send, reconnectAfterKick } from './ws'
 import { SignalBars, Logo, useDismiss, Markdown, MagicDabLogo } from './components/common'
 import { signalLevel, dlsKey, playingService, pageUrl } from './util'
@@ -483,6 +483,33 @@ function AntennaChip() {
   )
 }
 
+/** The tuner lock of Settings > Access at hand: the admin switches it here,
+ *  a listener it holds back sees it. */
+function LockChip() {
+  const t = useT()
+  const admin = useStore((s) => s.admin)
+  const locked = useStore((s) => !!s.hello?.tunerLocked)
+  const held = useStore((s) => tuningLocked(s))
+  if (!admin) {
+    return held ? (
+      <span className="lock-chip" title={t('tuner_locked')}>
+        <Lock size={15} aria-label={t('tuner_locked')} />
+      </span>
+    ) : null
+  }
+  return (
+    <button
+      className={'icon-btn lock-chip' + (locked ? ' on' : '')}
+      aria-pressed={locked}
+      title={t('tuner_lock')}
+      aria-label={t('tuner_lock')}
+      onClick={() => saveSettings({ tunerLocked: !locked })}
+    >
+      {locked ? <Lock size={15} /> : <LockOpen size={15} />}
+    </button>
+  )
+}
+
 function StatusBar() {
   const t = useT()
   const signal = useStore((s) => s.signal)
@@ -505,6 +532,7 @@ function StatusBar() {
       </span>
       <span className="ens-chip">{ensLabel}</span>
       <AntennaChip />
+      <LockChip />
       <div className="center">
         <Clock />
       </div>
