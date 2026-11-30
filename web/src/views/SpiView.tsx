@@ -535,9 +535,13 @@ function Issue({ i, text }: { i: SpiIssue; text: string }) {
 
 /** A programme guide named as TS 102 371 names it (w<date>d<SId>c<SCIdS>.EHB):
  *  its day and station, else null. */
-function guideOf(url: string): { day: Date; sid: number } | null {
+function guideOf(url: string): { day: Date; sid?: number; id?: string } | null {
   const m = /^w(\d{4})(\d{2})(\d{2})d([0-9a-f]{4,8})c\d+\.EHB$/i.exec(url)
-  return m ? { day: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), sid: parseInt(m[4], 16) } : null
+  if (m) return { day: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), sid: parseInt(m[4], 16) }
+  // RadioDNS: .../dab/<gcc>/<eid>/<sid>/<scids>/<day>_PI.xml or .../id/<fqdn>/<service identifier>/<day>_PI.xml
+  const r = /\/radiodns\/spi\/3\.1\/(?:dab\/[0-9a-f]+\/[0-9a-f]+\/([0-9a-f]{4,8})\/\d+|id\/[^/]+\/([^/]+))\/(\d{4})(\d{2})(\d{2})_PI\.xml$/i.exec(url)
+  if (!r) return null
+  return { day: new Date(Number(r[3]), Number(r[4]) - 1, Number(r[5])), sid: r[1] ? parseInt(r[1], 16) : undefined, id: r[2] }
 }
 
 export default function SpiView() {
@@ -632,8 +636,8 @@ export default function SpiView() {
                         // (a guide: its station and day, so that guides of the same multiplex differ)
                         const g = d.kind === 'epg' ? guideOf(d.url) : null
                         if (!g) return d.scope
-                        const name = stations?.find((x) => x.sid === g.sid)?.label?.trim()
-                        return `${name || g.sid.toString(16).toUpperCase()}, ${g.day.toLocaleDateString(lang, { day: 'numeric', month: 'numeric', year: 'numeric' })}`
+                        const name = g.sid !== undefined ? stations?.find((x) => x.sid === g.sid)?.label?.trim() : undefined
+                        return `${name || g.sid?.toString(16).toUpperCase() || g.id}, ${g.day.toLocaleDateString(lang, { day: 'numeric', month: 'numeric', year: 'numeric' })}`
                       })()}
                     </span>
                     <span className="hint">

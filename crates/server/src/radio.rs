@@ -85,6 +85,7 @@ pub enum Command {
     },
     RadioDnsLogo(radiodns::LogoResult),
     RadioDnsDoc(radiodns::SiDocument),
+    RadioDnsPi(radiodns::PiDocument),
     VisSlide {
         key: ServiceKey,
         slide: radiovis::VisSlide,
@@ -397,6 +398,9 @@ pub struct Radio {
     sync_lost_at: Option<Instant>,
     /// RadioDNS lookups per ensemble and service.
     radiodns_done: HashMap<(u16, u32), Instant>,
+    /// When the programme information of a service was last asked of RadioDNS,
+    /// and for which day (YYYYMMDD).
+    radiodns_pi: HashMap<(u16, u32), (Instant, String)>,
     logos_dirty: bool,
     /// The last new logo, and the last list of them sent to everybody.
     logos_changed: Option<Instant>,
@@ -678,6 +682,7 @@ impl Radio {
             last_audio: HashMap::new(),
             sync_lost_at: None,
             radiodns_done: HashMap::new(),
+            radiodns_pi: HashMap::new(),
             logos_dirty: false,
             logos_changed: None,
             logos_sent: None,
@@ -832,6 +837,16 @@ impl Radio {
             Command::RadioDnsDoc(d) => {
                 let kind = if d.xml.contains("<serviceInformation") { "serviceInformation" } else { "document" };
                 self.spi.add_doc("RadioDNS", &format!("rdns:{}", d.url), kind, &d.url, &d.host, d.xml.len(), &d.xml);
+            }
+            Command::RadioDnsPi(p) => {
+                // (a schedule without programmes is not kept as a document)
+                if p.xml.contains("<programme") {
+                    self.spi.add_doc("RadioDNS", &format!("rdns:{}", p.url), "epg", &p.url, &p.host, p.xml.len(), &p.xml);
+                }
+                if self.spi.add_radiodns_epg(p.sid, &p.xml) {
+                    self.logos_dirty = true;
+                    self.logos_changed = Some(Instant::now());
+                }
             }
             Command::VisSlide { key, slide } => {
                 // still followed (not for a service of an earlier multiplex)
@@ -1462,6 +1477,10 @@ impl Radio {
         if self.scan.is_none() && self.ensemble.eid.is_some() && self.last_observe.elapsed() > Duration::from_secs(150) {
             self.last_observe = Instant::now();
             self.observe_changes();
+            // (the programme information of the next day, a newer version of today's)
+            if self.ensemble.ecc.is_some() {
+                self.request_radiodns();
+            }
         }
         // reconnect devices whose stream ended or that deliver no samples (stick
         // unplugged or reset, USB stall, server gone), and network devices that

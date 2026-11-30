@@ -569,6 +569,7 @@ export const nb = {
   chg_report_no_tii: "ingenting mottatt",
   chg_report_unknown_tx: "ikke i databasen",
   epg_outdated: "Kringkasteren sender en utdatert programguide (fra {d}).",
+  epg_radiodns: "Fra Internett (RadioDNS), ikke mottatt over DAB",
   slides_none: "Ingen bilder fra denne stasjonen ennå.",
   close_title: "Lukk MagicDAB",
   close_remember: "Husk valget mitt",

@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// The programme information (RadioDNS PI.xml) of a service is asked for again
+/// after this long: broadcasters change the day's schedule now and then.
+const RADIODNS_PI_AGAIN_S: u64 = 6 * 3600;
+
 impl Radio {
     pub(super) fn on_rx(&mut self, ev: RxEvent) {
         match ev {
@@ -394,23 +398,35 @@ impl Radio {
     }
 
     /// Ask RadioDNS for logos of the audio services of the current ensemble.
-    fn request_radiodns(&mut self) {
+    pub(super) fn request_radiodns(&mut self) {
         if !self.settings.internet || self.scan.is_some() {
             return;
         }
         let Some(tx) = self.radiodns.clone() else { return };
         let Some(eid) = self.ensemble.eid else { return };
         let known = Arc::new(self.logo_sids());
+        // the programme information of today and tomorrow (local days), again
+        // after some hours and when the day changes
+        let today = crate::localtime::now();
+        let days = [today.format("%Y%m%d").to_string(), (today + chrono::Duration::days(1)).format("%Y%m%d").to_string()];
         for s in self.ensemble.services.values().filter(|s| s.is_audio() && !s.is_data) {
             let Some(ecc) = s.ecc.or(self.ensemble.ecc) else { continue };
             let done = self.radiodns_done.get(&(eid, s.sid));
-            if done.is_some_and(|t| t.elapsed() < Duration::from_secs(12 * 3600)) {
+            let logos = !done.is_some_and(|t| t.elapsed() < Duration::from_secs(12 * 3600))
+                && !(self.spi.has_radiodns_logos(s.sid, ecc) && done.is_some());
+            let pi = self
+                .radiodns_pi
+                .get(&(eid, s.sid))
+                .is_none_or(|(t, day)| *day != days[0] || t.elapsed() > Duration::from_secs(RADIODNS_PI_AGAIN_S));
+            if !logos && !pi {
                 continue;
             }
-            if self.spi.has_radiodns_logos(s.sid, ecc) && done.is_some() {
-                continue;
+            if logos {
+                self.radiodns_done.insert((eid, s.sid), Instant::now());
             }
-            self.radiodns_done.insert((eid, s.sid), Instant::now());
+            if pi {
+                self.radiodns_pi.insert((eid, s.sid), (Instant::now(), days[0].clone()));
+            }
             let other_eids = self
                 .service_list
                 .ensembles
@@ -418,7 +434,8 @@ impl Radio {
                 .filter(|e| e.eid != eid && e.services.iter().any(|x| x.sid == s.sid && x.ecc.unwrap_or(e.ecc) == ecc))
                 .map(|e| e.eid)
                 .collect();
-            let _ = tx.send(radiodns::Request { sid: s.sid, ecc, eid, scids: 0, other_eids, known: known.clone() });
+            let pi_days = if pi { days.to_vec() } else { Vec::new() };
+            let _ = tx.send(radiodns::Request { sid: s.sid, ecc, eid, scids: 0, other_eids, known: known.clone(), logos, pi_days });
         }
     }
 

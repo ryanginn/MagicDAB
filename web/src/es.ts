@@ -569,6 +569,7 @@ export const es = {
   chg_report_no_tii: "no se recibió nada",
   chg_report_unknown_tx: "no está en la base de datos",
   epg_outdated: "La emisora envía una guía de programas caducada (del {d}).",
+  epg_radiodns: "De Internet (RadioDNS), no recibido por DAB",
   slides_none: "Aún no hay imágenes de esta emisora.",
   close_title: "Cerrar MagicDAB",
   close_remember: "Recordar mi elección",

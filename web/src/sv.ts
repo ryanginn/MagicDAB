@@ -569,6 +569,7 @@ export const sv = {
   chg_report_no_tii: "inget mottaget",
   chg_report_unknown_tx: "inte i databasen",
   epg_outdated: "Sändaren skickar en inaktuell programguide (från {d}).",
+  epg_radiodns: "Från internet (RadioDNS), inte mottaget via DAB",
   slides_none: "Inga bilder från den här stationen ännu.",
   close_title: "Stäng MagicDAB",
   close_remember: "Kom ihåg mitt val",

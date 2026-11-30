@@ -569,6 +569,7 @@ export const sk = {
   chg_report_no_tii: "nič neprijaté",
   chg_report_unknown_tx: "nie je v databáze",
   epg_outdated: "Vysielateľ posiela zastaraný programový sprievodca (z {d}).",
+  epg_radiodns: "Z internetu (RadioDNS), neprijaté cez DAB",
   slides_none: "Zatiaľ žiadne obrázky tejto stanice.",
   close_title: "Zavrieť MagicDAB",
   close_remember: "Zapamätať voľbu",

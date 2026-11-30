@@ -569,6 +569,7 @@ export const hr = {
   chg_report_no_tii: "ništa nije primljeno",
   chg_report_unknown_tx: "nije u bazi",
   epg_outdated: "Emiter šalje zastarjeli programski vodič (od {d}).",
+  epg_radiodns: "S interneta (RadioDNS), nije primljeno preko DAB-a",
   slides_none: "Još nema slika ove postaje.",
   close_title: "Zatvori MagicDAB",
   close_remember: "Zapamti moj izbor",

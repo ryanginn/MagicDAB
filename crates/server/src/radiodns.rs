@@ -1,6 +1,7 @@
 //! RadioDNS service information lookup (ETSI TS 103 270 / TS 102 818):
-//! DNS CNAME + SRV resolution, SI.xml download and logo retrieval.
-//! Runs in a background thread and reports logos back to the radio thread.
+//! DNS CNAME + SRV resolution, SI.xml download and logo retrieval, the
+//! programme information of the days asked for (PI.xml).
+//! Runs in a background thread and reports back to the radio thread.
 
 use crate::radio::Command;
 use crossbeam_channel::{Receiver, Sender};
@@ -18,6 +19,18 @@ pub struct Request {
     /// Stations received here: of the further services of a document only
     /// these are fetched (a large broadcaster's lists about a thousand).
     pub known: std::sync::Arc<std::collections::HashSet<u32>>,
+    /// The logos are wanted (SI.xml).
+    pub logos: bool,
+    /// Days (YYYYMMDD) whose programme information is wanted (PI.xml).
+    pub pi_days: Vec<String>,
+}
+
+/// A PI document of a service: its schedule of a day.
+pub struct PiDocument {
+    pub sid: u32,
+    pub url: String,
+    pub host: String,
+    pub xml: String,
 }
 
 /// Downloads of logos are paced: a document names hundreds, and they share
@@ -375,7 +388,7 @@ type SiCache = std::collections::HashMap<String, (std::time::Instant, Vec<u8>)>;
 /// SI documents whose logos have all been downloaded (once per run).
 static COMPLETE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-fn lookup(req: &Request, cache: &mut SiCache, docs: &mut Vec<SiDocument>) -> Vec<LogoResult> {
+fn lookup(req: &Request, cache: &mut SiCache, docs: &mut Vec<SiDocument>, pis: &mut Vec<PiDocument>) -> Vec<LogoResult> {
     let gcc = format!("{:x}{:02x}", (req.sid >> 12) & 0xF, req.ecc);
     // the ensemble received, then the others the service is known from
     let mut found = None;
@@ -402,63 +415,177 @@ fn lookup(req: &Request, cache: &mut SiCache, docs: &mut Vec<SiDocument>) -> Vec
     } else {
         format!("{scheme}://{host}:{port}")
     };
-    let si_url = format!("{base}/radiodns/spi/3.1/SI.xml");
-    let si = match cache.get(&si_url) {
-        Some((t, d)) if t.elapsed() < Duration::from_secs(600) => d.clone(),
-        _ => {
-            let Some(d) = http_get(&si_url) else {
-                log::info!("RadioDNS: cannot download SI.xml from {base}");
-                return Vec::new();
-            };
-            cache.insert(si_url.clone(), (std::time::Instant::now(), d.clone()));
-            docs.push(SiDocument { url: si_url.clone(), host: host.to_string(), xml: String::from_utf8_lossy(&d).to_string() });
-            d
-        }
-    };
-    let xml = String::from_utf8_lossy(&si);
-    let bearer = format!("dab:{}.{:04x}.{:04x}.{}", gcc, eid, req.sid, req.scids);
-    let mut refs = logos_for_bearer(&xml, &bearer);
-    if refs.is_empty() {
-        // the document may list the service on other ensembles only
-        let (head, tail) = (format!("dab:{gcc}."), format!(".{:04x}.{}", req.sid, req.scids));
-        refs = logos_where(&xml, |id| id.len() == bearer.len() && id.starts_with(&head) && id.ends_with(&tail));
-    }
-    log::info!("RadioDNS: {} logo(s) for {:04X} from {base}", refs.len(), req.sid);
-    let mut out = Vec::new();
-    for (url, w, h, _) in refs {
-        let full = if url.starts_with("http") { url.clone() } else { format!("{base}/{}", url.trim_start_matches('/')) };
-        std::thread::sleep(LOGO_PACE);
-        if let Some(data) = http_get(&full) {
-            out.push(LogoResult { sid: req.sid, ecc: req.ecc, width: w, height: h, url: full, data });
+    let spi = Spi { base: &base, host, gcc: &gcc, eid };
+    let logos = if req.logos { spi.logos(req, cache, docs) } else { Vec::new() };
+    for day in &req.pi_days {
+        if let Some(pi) = spi.programme_information(req, day, cache, docs) {
+            pis.push(pi);
         }
     }
-    // the logos of all other services of the document too, so that the SPI view
-    // shows them from the local cache
-    let first = {
-        let mut done = COMPLETE.lock().unwrap();
-        if done.contains(&si_url) {
-            false
-        } else {
-            done.push(si_url.clone());
-            true
-        }
-    };
-    if first {
-        let mut fetched = 0;
-        for (ecc, sid, url, w, h, _) in all_dab_logos(&xml) {
-            if (sid == req.sid && ecc == req.ecc) || !req.known.contains(&sid) {
-                continue;
+    logos
+}
+
+/// The SPI application of a service found through RadioDNS.
+struct Spi<'a> {
+    /// scheme://host[:port]
+    base: &'a str,
+    host: &'a str,
+    gcc: &'a str,
+    /// The ensemble the service was found through.
+    eid: u16,
+}
+
+impl Spi<'_> {
+    /// The SI document (one serves many services: kept for some minutes, and
+    /// so is a failed download, not tried again for each of them).
+    fn service_information(&self, cache: &mut SiCache, docs: &mut Vec<SiDocument>) -> Option<Vec<u8>> {
+        let si_url = format!("{}/radiodns/spi/3.1/SI.xml", self.base);
+        match cache.get(&si_url) {
+            Some((t, d)) if t.elapsed() < Duration::from_secs(600) => (!d.is_empty()).then(|| d.clone()),
+            _ => {
+                let Some(d) = http_get(&si_url).filter(|d| !d.is_empty()) else {
+                    log::info!("RadioDNS: cannot download SI.xml from {}", self.base);
+                    cache.insert(si_url, (std::time::Instant::now(), Vec::new()));
+                    return None;
+                };
+                cache.insert(si_url.clone(), (std::time::Instant::now(), d.clone()));
+                docs.push(SiDocument { url: si_url, host: self.host.to_string(), xml: String::from_utf8_lossy(&d).to_string() });
+                Some(d)
             }
+        }
+    }
+
+    fn logos(&self, req: &Request, cache: &mut SiCache, docs: &mut Vec<SiDocument>) -> Vec<LogoResult> {
+        let (base, gcc, eid) = (self.base, self.gcc, self.eid);
+        let Some(si) = self.service_information(cache, docs) else { return Vec::new() };
+        let si_url = format!("{base}/radiodns/spi/3.1/SI.xml");
+        let xml = String::from_utf8_lossy(&si);
+        let bearer = format!("dab:{}.{:04x}.{:04x}.{}", gcc, eid, req.sid, req.scids);
+        let mut refs = logos_for_bearer(&xml, &bearer);
+        if refs.is_empty() {
+            // the document may list the service on other ensembles only
+            let (head, tail) = (format!("dab:{gcc}."), format!(".{:04x}.{}", req.sid, req.scids));
+            refs = logos_where(&xml, |id| id.len() == bearer.len() && id.starts_with(&head) && id.ends_with(&tail));
+        }
+        log::info!("RadioDNS: {} logo(s) for {:04X} from {base}", refs.len(), req.sid);
+        let mut out = Vec::new();
+        for (url, w, h, _) in refs {
             let full = if url.starts_with("http") { url.clone() } else { format!("{base}/{}", url.trim_start_matches('/')) };
             std::thread::sleep(LOGO_PACE);
             if let Some(data) = http_get(&full) {
-                fetched += 1;
-                out.push(LogoResult { sid, ecc, width: w, height: h, url: full, data });
+                out.push(LogoResult { sid: req.sid, ecc: req.ecc, width: w, height: h, url: full, data });
             }
         }
-        log::info!("RadioDNS: {fetched} logo(s) of further services from {base}");
+        // the logos of all other services of the document too, so that the SPI view
+        // shows them from the local cache
+        let first = {
+            let mut done = COMPLETE.lock().unwrap();
+            if done.contains(&si_url) {
+                false
+            } else {
+                done.push(si_url.clone());
+                true
+            }
+        };
+        if first {
+            let mut fetched = 0;
+            for (ecc, sid, url, w, h, _) in all_dab_logos(&xml) {
+                if (sid == req.sid && ecc == req.ecc) || !req.known.contains(&sid) {
+                    continue;
+                }
+                let full = if url.starts_with("http") { url.clone() } else { format!("{base}/{}", url.trim_start_matches('/')) };
+                std::thread::sleep(LOGO_PACE);
+                if let Some(data) = http_get(&full) {
+                    fetched += 1;
+                    out.push(LogoResult { sid, ecc, width: w, height: h, url: full, data });
+                }
+            }
+            log::info!("RadioDNS: {fetched} logo(s) of further services from {base}");
+        }
+        out
     }
-    out
+
+    /// The PI document of a day (TS 102 818 clause 10.3): its address names the
+    /// service by its broadcast parameters, or by the identifier the SI
+    /// document gives it (TS 103 270); the first that has one.
+    fn programme_information(&self, req: &Request, day: &str, cache: &mut SiCache, docs: &mut Vec<SiDocument>) -> Option<PiDocument> {
+        let base = self.base;
+        let by_bearer = format!("{base}/radiodns/spi/3.1/dab/{}/{:04x}/{:04x}/{}/{day}_PI.xml", self.gcc, self.eid, req.sid, req.scids);
+        std::thread::sleep(LOGO_PACE);
+        let (url, data) = match http_get(&by_bearer).filter(|d| is_pi(d)) {
+            Some(d) => (by_bearer, d),
+            None => {
+                let si = self.service_information(cache, docs)?;
+                let Some((fqdn, id)) = service_identifier(&String::from_utf8_lossy(&si), self.gcc, req.sid, req.scids) else {
+                    log::debug!("RadioDNS: no programme information of {:04X} for {day} from {base}", req.sid);
+                    return None;
+                };
+                let url = format!("{base}/radiodns/spi/3.1/id/{fqdn}/{id}/{day}_PI.xml");
+                std::thread::sleep(LOGO_PACE);
+                let Some(d) = http_get(&url).filter(|d| is_pi(d)) else {
+                    log::debug!("RadioDNS: no programme information of {:04X} for {day} from {base}", req.sid);
+                    return None;
+                };
+                (url, d)
+            }
+        };
+        let xml = String::from_utf8_lossy(&data).into_owned();
+        log::info!("RadioDNS: programme information of {:04X} for {day}, {} kB, from {base}", req.sid, xml.len() / 1024);
+        Some(PiDocument { sid: req.sid, url, host: self.host.to_string(), xml })
+    }
+}
+
+/// A PI document, not an error page that came with 200.
+fn is_pi(data: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&data[..data.len().min(2048)]);
+    tags(&head).iter().any(|t| t.name == "epg" && !t.closing)
+}
+
+/// The authoritative FQDN and the service identifier the SI document gives
+/// the service (its `radiodns` element): checked to be names that go into an
+/// address as they are.
+fn service_identifier(xml: &str, gcc: &str, sid: u32, scids: u8) -> Option<(String, String)> {
+    let (head, tail) = (format!("dab:{gcc}."), format!(".{sid:04x}.{scids}"));
+    let mut in_service = false;
+    let mut matched = false;
+    let mut id = None;
+    for t in tags(xml) {
+        match (t.name.as_str(), t.closing) {
+            ("service", false) => {
+                in_service = true;
+                matched = false;
+                id = None;
+            }
+            ("service", true) => {
+                if matched && id.is_some() {
+                    return id;
+                }
+                in_service = false;
+            }
+            ("bearer", false) if in_service => {
+                let b = t.attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default();
+                if b.starts_with(&head) && b.ends_with(&tail) && b.len() == head.len() + 4 + tail.len() {
+                    matched = true;
+                }
+            }
+            ("radiodns", false) if in_service => {
+                let get = |k: &str| t.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.trim().to_string());
+                let name_ok = |s: &str, extra: &str| {
+                    !s.is_empty()
+                        && s.len() <= 253
+                        && !s.starts_with('.')
+                        && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+                };
+                if let (Some(f), Some(i)) = (get("fqdn"), get("serviceIdentifier")) {
+                    if name_ok(&f, ".-") && name_ok(&i, "-_") {
+                        id = Some((f, i));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Start the worker thread; returns the request channel.
@@ -469,10 +596,15 @@ pub fn spawn(results: Sender<Command>) -> Sender<Request> {
         .spawn(move || {
             let mut cache = SiCache::new();
             for req in rx {
-                let mut docs = Vec::new();
-                let logos = lookup(&req, &mut cache, &mut docs);
+                let (mut docs, mut pis) = (Vec::new(), Vec::new());
+                let logos = lookup(&req, &mut cache, &mut docs, &mut pis);
                 for d in docs {
                     if results.send(Command::RadioDnsDoc(d)).is_err() {
+                        return;
+                    }
+                }
+                for p in pis {
+                    if results.send(Command::RadioDnsPi(p)).is_err() {
                         return;
                     }
                 }
@@ -576,5 +708,26 @@ mod tests {
         let bearer = "dab:4e2.1003.4e2b.0";
         let l = logos_where(xml, |id| id.len() == bearer.len() && id.starts_with("dab:4e2.") && id.ends_with(".4e2b.0"));
         assert_eq!(l.len(), 1);
+    }
+
+    #[test]
+    fn identifier_of_the_programme_information() {
+        let xml = r#"<serviceInformation><services>
+            <service><bearer id="dab:4e2.1001.4e2a.0"/><radiodns fqdn="other.example.org" serviceIdentifier="other"/></service>
+            <service><bearer id="fm:de.4e2b.09580"/><bearer id="dab:4e2.1002.4e2b.0"/>
+            <radiodns fqdn="radio.example.org" serviceIdentifier="station1"/></service>
+            <service><bearer id="dab:4e2.1002.4e2c.0"/><radiodns fqdn="../etc" serviceIdentifier="x"/></service>
+            <service><bearer id="dab:4e2.1002.4e2d.0"/><radiodns fqdn="radio.example.org" serviceIdentifier="a/../b"/></service>
+            </services></serviceInformation>"#;
+        // found through another ensemble than the one listed
+        assert_eq!(service_identifier(xml, "4e2", 0x4e2b, 0), Some(("radio.example.org".into(), "station1".into())));
+        // a secondary component, another country, nothing that can go into an address
+        assert_eq!(service_identifier(xml, "4e2", 0x4e2b, 1), None);
+        assert_eq!(service_identifier(xml, "5e2", 0x4e2b, 0), None);
+        assert_eq!(service_identifier(xml, "4e2", 0x4e2c, 0), None);
+        assert_eq!(service_identifier(xml, "4e2", 0x4e2d, 0), None);
+        assert!(is_pi(br#"<?xml version="1.0"?><epg xmlns="http://www.worlddab.org/schemas/spi/31"><schedule/></epg>"#));
+        assert!(!is_pi(b"<html><head><title>Not found</title></head></html>"));
+        assert!(!is_pi(b""));
     }
 }

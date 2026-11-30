@@ -569,6 +569,7 @@ export const bg = {
   chg_report_no_tii: "нищо не е получено",
   chg_report_unknown_tx: "няма го в базата данни",
   epg_outdated: "Излъчващият изпраща остарял програмен пътеводител (от {d}).",
+  epg_radiodns: "От интернет (RadioDNS), не е приет по DAB",
   slides_none: "Все още няма изображения от тази станция.",
   close_title: "Затвори MagicDAB",
   close_remember: "Запомни избора ми",

@@ -569,6 +569,7 @@ export const nl = {
   chg_report_no_tii: "niets ontvangen",
   chg_report_unknown_tx: "niet in de database",
   epg_outdated: "De omroep zendt een verouderde programmagids (van {d}).",
+  epg_radiodns: "Van internet (RadioDNS), niet via DAB ontvangen",
   slides_none: "Nog geen slides van dit station.",
   close_title: "MagicDAB sluiten",
   close_remember: "Mijn keuze onthouden",

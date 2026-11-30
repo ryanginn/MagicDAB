@@ -63,7 +63,7 @@ function NavRail() {
   const view = useStore((s) => s.view)
   const set = useStore((s) => s.set)
   const admin = useStore((s) => s.admin)
-  const hasEpg = useStore((s) => Object.keys(s.epgIndex).length > 0)
+  const hasEpg = useStore((s) => Object.keys(s.epgIndex).length > 0 || (s.useRadioDns && Object.keys(s.epgIndexNet).length > 0))
   // the station playing has shown slides
   const hasSlides = useStore((s) => !!(s.selected && s.services[s.selected.sid]?.slide))
   const fmPresent = useStore((s) => !!s.fm?.connected)

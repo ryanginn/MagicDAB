@@ -108,6 +108,82 @@ pub fn parse_duration(s: &str) -> Option<i64> {
     Some(total)
 }
 
+/// The programmes of a PI document into a programme guide (SId in hex ->
+/// programmes by start time). Each goes under the SId of its bearer, the
+/// scope's otherwise; `sid` puts them all under one (a RadioDNS file is of
+/// one service and its bearers may be of other systems).
+fn add_programmes(epg: &mut HashMap<String, Vec<Programme>>, doc: &spi::Element, scope_hint: Option<&str>, sid: Option<u32>, now: i64) {
+    let mut scopes = Vec::new();
+    doc.find_all("serviceScope", &mut scopes);
+    let default_bearer = scopes.first().and_then(|s| s.attr("id")).map(|s| s.to_string()).or(scope_hint.map(|s| s.to_string()));
+    let mut programmes = Vec::new();
+    doc.find_all("programme", &mut programmes);
+    let mut found: Vec<(u32, Programme)> = Vec::new();
+    for p in programmes {
+        // (the long name first: the medium one is cut at 16 characters)
+        let name = p
+            .child("longName")
+            .or_else(|| p.child("mediumName"))
+            .or_else(|| p.child("shortName"))
+            .and_then(|e| e.text())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut descs = Vec::new();
+        p.find_all("shortDescription", &mut descs);
+        p.find_all("longDescription", &mut descs);
+        let description = descs.first().and_then(|e| e.text()).map(|s| s.trim().to_string());
+        let mut genres = Vec::new();
+        p.find_all("genre", &mut genres);
+        let genres: Vec<String> = genres.iter().filter_map(|g| g.attr("href").or_else(|| g.text()).map(|s| s.to_string())).collect();
+        let mut locations = Vec::new();
+        p.find_all("location", &mut locations);
+        for loc in locations {
+            let Some(time) = loc.child("time") else { continue };
+            let Some(start) = time.attr("time").and_then(parse_iso) else { continue };
+            let duration = time.attr("duration").and_then(parse_duration).unwrap_or(0);
+            let sid = match sid {
+                Some(sid) => sid,
+                None => {
+                    let bearer = loc.child("bearer").and_then(|b| b.attr("id")).map(|s| s.to_string()).or_else(|| default_bearer.clone());
+                    let Some((_ecc, _eid, sid, scids)) = bearer.as_deref().and_then(spi::parse_bearer) else { continue };
+                    if scids != 0 {
+                        continue;
+                    }
+                    sid
+                }
+            };
+            found.push((sid, Programme { start, duration, name: name.clone(), description: description.clone(), genres: genres.clone() }));
+        }
+    }
+    // a RadioDNS file is the schedule of its time: what it no longer lists there is gone
+    if let Some(sid) = sid {
+        let from = found.iter().map(|(_, p)| p.start).min();
+        let to = found.iter().map(|(_, p)| p.start + p.duration.max(1)).max();
+        if let (Some(from), Some(to), Some(list)) = (from, to, epg.get_mut(&format!("{sid:X}"))) {
+            list.retain(|x| x.start < from || x.start >= to);
+        }
+    }
+    for (sid, p) in found {
+        let list = epg.entry(format!("{sid:X}")).or_default();
+        if list.iter().any(|x| x.start == p.start && x.name == p.name) {
+            continue;
+        }
+        list.retain(|x| x.start != p.start);
+        list.push(p);
+        list.sort_by_key(|x| x.start);
+    }
+    // forget old programmes; a schedule that is all old (some broadcasters
+    // send one of long ago) keeps its last day, shown as outdated
+    for list in epg.values_mut() {
+        if list.iter().any(|x| x.start + x.duration > now - 2 * 86400) {
+            list.retain(|x| x.start + x.duration > now - 2 * 86400);
+        } else if let Some(last) = list.iter().map(|x| x.start + x.duration).max() {
+            list.retain(|x| x.start + x.duration > last - 86400);
+        }
+    }
+}
+
 /// A service information document (SI, PI) as received, kept as XML.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +229,9 @@ struct Index {
     /// SId (hex) -> programmes sorted by start time
     #[serde(default)]
     epg: HashMap<String, Vec<Programme>>,
+    /// The same from RadioDNS (the internet), apart from what came over the air.
+    #[serde(default)]
+    epg_radiodns: HashMap<String, Vec<Programme>>,
 }
 
 /// The SPI diagnostics of a multiplex: what the MOT decoder noticed, what
@@ -574,60 +653,22 @@ impl SpiStore {
     }
 
     fn add_epg(&mut self, doc: &spi::Element, scope_hint: Option<&str>) -> bool {
-        let mut scopes = Vec::new();
-        doc.find_all("serviceScope", &mut scopes);
-        let default_bearer = scopes.first().and_then(|s| s.attr("id")).map(|s| s.to_string()).or(scope_hint.map(|s| s.to_string()));
-        let mut programmes = Vec::new();
-        doc.find_all("programme", &mut programmes);
-        let now = crate::servicelist::now();
         let before = self.index.epg.clone();
-        for p in programmes {
-            // (the long name first: the medium one is cut at 16 characters)
-            let name = p
-                .child("longName")
-                .or_else(|| p.child("mediumName"))
-                .or_else(|| p.child("shortName"))
-                .and_then(|e| e.text())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let mut descs = Vec::new();
-            p.find_all("shortDescription", &mut descs);
-            p.find_all("longDescription", &mut descs);
-            let description = descs.first().and_then(|e| e.text()).map(|s| s.trim().to_string());
-            let mut genres = Vec::new();
-            p.find_all("genre", &mut genres);
-            let genres: Vec<String> = genres.iter().filter_map(|g| g.text().map(|s| s.to_string())).collect();
-            let mut locations = Vec::new();
-            p.find_all("location", &mut locations);
-            for loc in locations {
-                let Some(time) = loc.child("time") else { continue };
-                let Some(start) = time.attr("time").and_then(parse_iso) else { continue };
-                let duration = time.attr("duration").and_then(parse_duration).unwrap_or(0);
-                let bearer = loc.child("bearer").and_then(|b| b.attr("id")).map(|s| s.to_string()).or_else(|| default_bearer.clone());
-                let Some((_ecc, _eid, sid, scids)) = bearer.as_deref().and_then(spi::parse_bearer) else { continue };
-                if scids != 0 {
-                    continue;
-                }
-                let list = self.index.epg.entry(format!("{sid:X}")).or_default();
-                if list.iter().any(|x| x.start == start && x.name == name) {
-                    continue;
-                }
-                list.retain(|x| x.start != start);
-                list.push(Programme { start, duration, name: name.clone(), description: description.clone(), genres: genres.clone() });
-                list.sort_by_key(|x| x.start);
-            }
-        }
-        // forget old programmes; a schedule that is all old (some broadcasters
-        // send one of long ago) keeps its last day, shown as outdated
-        for list in self.index.epg.values_mut() {
-            if list.iter().any(|x| x.start + x.duration > now - 2 * 86400) {
-                list.retain(|x| x.start + x.duration > now - 2 * 86400);
-            } else if let Some(last) = list.iter().map(|x| x.start + x.duration).max() {
-                list.retain(|x| x.start + x.duration > last - 86400);
-            }
-        }
+        add_programmes(&mut self.index.epg, doc, scope_hint, None, crate::servicelist::now());
         let changed = self.index.epg != before;
+        if changed {
+            self.index_changed();
+        }
+        changed
+    }
+
+    /// A PI document of one service from RadioDNS (a day of its schedule):
+    /// kept apart from the programme guide received over the air.
+    pub fn add_radiodns_epg(&mut self, sid: u32, xml: &str) -> bool {
+        let Some(doc) = spi::parse_xml(xml).filter(|d| d.name == "epg") else { return false };
+        let before = self.index.epg_radiodns.get(&format!("{sid:X}")).cloned();
+        add_programmes(&mut self.index.epg_radiodns, &doc, None, Some(sid), crate::servicelist::now());
+        let changed = self.index.epg_radiodns.get(&format!("{sid:X}")) != before.as_ref();
         if changed {
             self.index_changed();
         }
@@ -775,13 +816,23 @@ impl SpiStore {
         json!({"type": "spiDoc", "id": id, "xml": xml})
     }
 
+    /// The services with a programme guide and the number of its programmes:
+    /// received over the air (`services`) and from RadioDNS (`radiodns`).
     pub fn epg_index_json(&self) -> Value {
-        let idx: HashMap<&String, usize> = self.index.epg.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k, v.len())).collect();
-        json!({"type": "epgIndex", "services": idx})
+        let count = |epg: &HashMap<String, Vec<Programme>>| -> HashMap<String, usize> {
+            epg.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.len())).collect()
+        };
+        json!({"type": "epgIndex", "services": count(&self.index.epg), "radiodns": count(&self.index.epg_radiodns)})
     }
 
     pub fn epg_json(&self, sid: u32) -> Value {
-        json!({"type": "epg", "sid": sid, "programmes": self.index.epg.get(&format!("{sid:X}")).cloned().unwrap_or_default()})
+        let key = format!("{sid:X}");
+        json!({
+            "type": "epg",
+            "sid": sid,
+            "programmes": self.index.epg.get(&key).cloned().unwrap_or_default(),
+            "radiodns": self.index.epg_radiodns.get(&key).cloned().unwrap_or_default(),
+        })
     }
 
     /// Largest square logo of a service (file name, mime) for link previews.
@@ -812,7 +863,8 @@ impl SpiStore {
         self.index.texts.get(&format!("{ecc:02x}{sid:04x}"))
     }
 
-    /// The programme guide of a service (kept by SId: see add_epg).
+    /// The programme guide of a service received over the air (kept by SId:
+    /// see add_epg), not the one from RadioDNS.
     pub fn programmes(&self, sid: u32) -> &[Programme] {
         self.index.epg.get(&format!("{sid:X}")).map(|v| v.as_slice()).unwrap_or(&[])
     }
@@ -957,5 +1009,41 @@ mod tests {
         assert_eq!(parse_iso("2026-08-21T15:51:00+02:00"), Some(1787320260));
         assert_eq!(parse_duration("PT1H30M"), Some(5400));
         assert_eq!(parse_duration("PT3600S"), Some(3600));
+    }
+
+    #[test]
+    fn programme_guide_from_radiodns_kept_apart() {
+        let dir = std::env::temp_dir().join(format!("magicdab-spi-rdns-{}", std::process::id()));
+        let mut s = SpiStore::load(&dir);
+        let now = crate::servicelist::now();
+        let at = |h: i64| chrono::DateTime::from_timestamp(now - now % 3600 + h * 3600, 0).unwrap().to_rfc3339();
+        let pi = |items: &[(i64, &str)]| {
+            let mut x = String::from(r#"<?xml version="1.0"?><epg xmlns="http://www.worlddab.org/schemas/spi/31"><schedule>"#);
+            for (h, name) in items {
+                x += &format!(
+                    r#"<programme><mediumName>{name}</mediumName><location><time time="{}" duration="PT1H"/><bearer id="fm:de.1234.09580"/></location></programme>"#,
+                    at(*h)
+                );
+            }
+            x + "</schedule></epg>"
+        };
+        // every programme under the SId asked for, whatever its bearers say
+        assert!(s.add_radiodns_epg(0x1234, &pi(&[(0, "Morning"), (1, "Noon"), (2, "Evening")])));
+        assert!(!s.add_radiodns_epg(0x1234, &pi(&[(0, "Morning"), (1, "Noon"), (2, "Evening")])));
+        let v = s.epg_json(0x1234);
+        assert_eq!(v["programmes"].as_array().map(Vec::len), Some(0));
+        assert_eq!(v["radiodns"].as_array().map(Vec::len), Some(3));
+        assert_eq!(s.epg_index_json()["radiodns"]["1234"], 3);
+        assert!(s.epg_index_json()["services"].as_object().is_some_and(|o| o.is_empty()));
+        // the map gets what came over the air only
+        assert!(s.programmes(0x1234).is_empty());
+        // a new version of the day: what it no longer lists is gone
+        assert!(s.add_radiodns_epg(0x1234, &pi(&[(0, "Morning"), (2, "Late")])));
+        let names: Vec<String> =
+            s.epg_json(0x1234)["radiodns"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["Morning", "Late"]);
+        // not a programme guide
+        assert!(!s.add_radiodns_epg(0x1234, "<html><body>Not found</body></html>"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

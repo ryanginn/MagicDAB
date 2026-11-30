@@ -18,6 +18,9 @@ export interface GallerySlide {
 
 export type View = 'service' | 'stations' | 'linking' | 'info' | 'epg' | 'spi' | 'catsls' | 'tii' | 'scanner' | 'signal' | 'settings' | 'log' | 'about' | 'stats' | 'monitor'
 
+/** A programme of the guide; `net`: from RadioDNS (the internet), not received over the air. */
+export type Programme = { start: number; duration: number; name: string; description: string | null; genres: string[]; net?: boolean }
+
 /** A chat message as FM-DX-Webserver sends it (nickname HTML escaped). */
 export interface ChatMessage {
   id: number
@@ -258,7 +261,10 @@ export interface Store {
   /** Announcements the main receiver saw (annLog) */
   annLog: AnnLogEntry[]
   epgIndex: Record<string, number>
-  epg: Record<number, { start: number; duration: number; name: string; description: string | null; genres: string[] }[]>
+  /** The services with a programme guide from RadioDNS (the internet), kept apart */
+  epgIndexNet: Record<string, number>
+  epg: Record<number, Programme[]>
+  epgNet: Record<number, Programme[]>
   recording: { format: 'aac' | 'opus'; started: number; bytes: number; label: string } | null
   rawRecord: { active: boolean; file?: string; position?: number; length?: number; files?: { name: string; size: number; time: number }[] } | null
   /** DX recordings of multiplexes heard for the first time (admins) */
@@ -393,7 +399,9 @@ export const useStore = create<Store>((set, get) => ({
   changeLog: [],
   annLog: [],
   epgIndex: {},
+  epgIndexNet: {},
   epg: {},
+  epgNet: {},
   audioEnabled: false,
   audioPlaying: false,
   audioBuffer: 0,

@@ -11,7 +11,8 @@ listeners in the browser, each on the station of their choice.
   change log of the multiplexes (also to Discord), ETI recordings of
   multiplexes heard for the first time and a report of their first minute
   (mean and peak SNR, transmitters by TII with distance and bearing).
-- **Extras:** RadioDNS and RadioVIS, DAB/FM service following with an
+- **Extras:** RadioDNS (logos, the programme guide of stations that send
+  none over the air) and RadioVIS, DAB/FM service following with an
   FM-DX-Tuner (TEF668x), loudness meter (EBU R128), public tunnel, the
   receiver's position from a GPS (USB, gpsd, the phone) with a dead zone
   that others do not see into (`docs/gps.md`); on the

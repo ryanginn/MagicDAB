@@ -557,6 +557,7 @@ export const de = {
   chg_report_no_tii: "nicht empfangen",
   chg_report_unknown_tx: "nicht in der Datenbank",
   epg_outdated: "Der Programmanbieter sendet einen veralteten Programmführer (Stand: {d}).",
+  epg_radiodns: "Aus dem Internet (RadioDNS), nicht über DAB empfangen",
   slides_none: "Für diesen Sender liegen noch keine Slideshows vor.",
   close_title: "MagicDAB schließen",
   close_remember: "Meine Auswahl merken",

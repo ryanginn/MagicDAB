@@ -287,10 +287,10 @@ function handleText(m: any) {
       st.set({ dlsAll: { ...st.dlsAll, [dlsKey(m.sid, m.scids)]: m.text } })
       break
     case 'epgIndex':
-      st.set({ epgIndex: m.services ?? {} })
+      st.set({ epgIndex: m.services ?? {}, epgIndexNet: m.radiodns ?? {} })
       break
     case 'epg':
-      st.set({ epg: { ...st.epg, [m.sid]: m.programmes ?? [] } })
+      st.set({ epg: { ...st.epg, [m.sid]: m.programmes ?? [] }, epgNet: { ...st.epgNet, [m.sid]: m.radiodns ?? [] } })
       break
     case 'changeLog':
       st.set({ changeLog: m.events ?? [] })

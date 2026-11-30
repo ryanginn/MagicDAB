@@ -76,6 +76,156 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Deepest nesting taken from an XML document (SPI documents go about ten deep).
+const XML_DEPTH: usize = 64;
+
+/// Parse an SPI document written as XML (the files of RadioDNS, TS 102 818)
+/// into the same tree as a decoded binary one: element names without their
+/// namespace prefix, the character data of an element as its text.
+/// Comments, processing instructions and the doctype are skipped; a document
+/// whose elements do not close in order gives None.
+pub fn parse_xml(xml: &str) -> Option<Element> {
+    // the open elements, each with its character data so far
+    let mut stack: Vec<(Element, String)> = Vec::new();
+    let mut rest = xml;
+    loop {
+        let lt = rest.find('<')?;
+        if let Some((_, text)) = stack.last_mut() {
+            text.push_str(&xml_unescape(&rest[..lt]));
+        }
+        rest = &rest[lt..];
+        if let Some(r) = rest.strip_prefix("<!--") {
+            rest = &r[r.find("-->")? + 3..];
+            continue;
+        }
+        if let Some(r) = rest.strip_prefix("<![CDATA[") {
+            let end = r.find("]]>")?;
+            if let Some((_, text)) = stack.last_mut() {
+                text.push_str(&r[..end]);
+            }
+            rest = &r[end + 3..];
+            continue;
+        }
+        if let Some(r) = rest.strip_prefix("<?") {
+            rest = &r[r.find("?>")? + 2..];
+            continue;
+        }
+        if rest.starts_with("<!") {
+            rest = &rest[rest.find('>')? + 1..];
+            continue;
+        }
+        let end = tag_end(rest)?;
+        let body = &rest[1..end];
+        rest = &rest[end + 1..];
+        if let Some(name) = body.strip_prefix('/') {
+            let (mut el, text) = stack.pop()?;
+            if local_name(name.trim()) != el.name {
+                return None;
+            }
+            if !text.trim().is_empty() {
+                el.text = Some(text);
+            }
+            match stack.last_mut() {
+                Some((parent, _)) => parent.children.push(el),
+                None => return Some(el),
+            }
+            continue;
+        }
+        let empty = body.ends_with('/');
+        let el = xml_tag(body.strip_suffix('/').unwrap_or(body))?;
+        if empty {
+            match stack.last_mut() {
+                Some((parent, _)) => parent.children.push(el),
+                None => return Some(el),
+            }
+        } else {
+            if stack.len() >= XML_DEPTH {
+                return None;
+            }
+            stack.push((el, String::new()));
+        }
+    }
+}
+
+/// End of a tag: its `>`, not one inside the quotes of an attribute.
+fn tag_end(s: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in s.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, '>') => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn local_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+/// An element of the inside of a start tag (`name a="1" b='2'`).
+fn xml_tag(body: &str) -> Option<Element> {
+    let body = body.trim();
+    let name_end = body.find(char::is_whitespace).unwrap_or(body.len());
+    let name = local_name(&body[..name_end]);
+    if name.is_empty() {
+        return None;
+    }
+    let mut attrs = Vec::new();
+    let mut a = body[name_end..].trim_start();
+    while !a.is_empty() {
+        let eq = a.find('=')?;
+        let key = a[..eq].trim();
+        let after = a[eq + 1..].trim_start();
+        let q = after.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let close = after[1..].find(q)?;
+        attrs.push((key.to_string(), xml_unescape(&after[1..1 + close])));
+        a = after[close + 2..].trim_start();
+    }
+    Some(Element { name: name.to_string(), attrs, children: Vec::new(), text: None })
+}
+
+/// Text of XML with its entities and character references replaced (an
+/// unknown entity stays as it was written).
+fn xml_unescape(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        let entity = rest[1..].find(';').filter(|&n| n <= 10).map(|n| &rest[1..1 + n]);
+        let c = entity.and_then(|e| match e {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => {
+                let n = e.strip_prefix("#x").or_else(|| e.strip_prefix("#X")).map(|h| u32::from_str_radix(h, 16));
+                let n = n.or_else(|| e.strip_prefix('#').map(|d| d.parse::<u32>()))?.ok()?;
+                char::from_u32(n)
+            }
+        });
+        match (c, entity) {
+            (Some(c), Some(e)) => {
+                out.push(c);
+                rest = &rest[e.len() + 2..];
+            }
+            _ => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// A genre as TS 102 371 encodes it: the classification scheme (low 4 bits of
 /// the first byte), then a byte a level; written as the TV-Anytime URN of TS
 /// 102 818 (the year of the scheme is not sent: 2005). Some encoders send
@@ -708,5 +858,46 @@ mod tests {
         // a good document: nothing
         let (_, problems) = decode_checked(&[0x03, 6, 0x10, 4, 0x01, 2, b'A', b'B'], 0);
         assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn xml_documents_as_the_binary_ones() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!-- a schedule -->
+<epg xmlns="http://www.worlddab.org/schemas/spi/31" xml:lang="en">
+  <schedule originator="Example">
+    <programme id="crid://example.org/1" shortId="1">
+      <mediumName>Morning &amp; News</mediumName>
+      <longName><![CDATA[Morning <News> Show]]></longName>
+      <location><time time="2026-11-30T06:00:00+01:00" duration="PT3H"/></location>
+      <mediaDescription><shortDescription>Caf&#233; talk, &#x263A; &unknown; R&B</shortDescription></mediaDescription>
+      <spi:genre href='urn:tva:metadata:cs:ContentCS:2011:3.1' type="main"/>
+    </programme>
+  </schedule>
+</epg>"#;
+        let doc = parse_xml(xml).unwrap();
+        assert_eq!(doc.name, "epg");
+        assert_eq!(doc.attr("xml:lang"), Some("en"));
+        let mut p = Vec::new();
+        doc.find_all("programme", &mut p);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].child("mediumName").and_then(|e| e.text()), Some("Morning & News"));
+        assert_eq!(p[0].child("longName").and_then(|e| e.text()), Some("Morning <News> Show"));
+        let time = p[0].child("location").and_then(|l| l.child("time")).unwrap();
+        assert_eq!((time.attr("time"), time.attr("duration")), (Some("2026-11-30T06:00:00+01:00"), Some("PT3H")));
+        let mut d = Vec::new();
+        p[0].find_all("shortDescription", &mut d);
+        assert_eq!(d[0].text(), Some("Café talk, ☺ &unknown; R&B"));
+        assert_eq!(p[0].child("genre").and_then(|g| g.attr("href")), Some("urn:tva:metadata:cs:ContentCS:2011:3.1"));
+        // a > inside an attribute, a self-closed root
+        assert_eq!(parse_xml(r#"<a b="x>y"/>"#).and_then(|a| a.attr("b").map(str::to_string)).as_deref(), Some("x>y"));
+        // not closed, closed out of order, a page instead of a document
+        assert!(parse_xml("<epg><schedule></epg>").is_none());
+        assert!(parse_xml("<epg><schedule>").is_none());
+        assert!(parse_xml("<epg><a></b></epg>").is_none());
+        assert!(parse_xml("not found").is_none());
+        // too deep
+        let deep = "<a>".repeat(100) + &"</a>".repeat(100);
+        assert!(parse_xml(&deep).is_none());
     }
 }
