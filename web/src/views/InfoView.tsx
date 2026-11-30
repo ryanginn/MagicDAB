@@ -1,4 +1,4 @@
-import { ChannelRow } from './ServiceView'
+import { ChannelRow, OeEnsembleList } from './ServiceView'
 import { Fragment, useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { useT } from '../i18n'
@@ -220,7 +220,7 @@ function ServiceDetails({ s, ens, sub }: { s: Service; ens: Ensemble; sub: (id: 
       {s.linking.ensembles.length > 0 && (
         <div className="comp">
           <b>{t('oe_services')}</b>
-          <div>{s.linking.ensembles.map((e) => `${e.eid}${e.frequencies.length ? ' (' + e.frequencies.map((x) => x.channel ?? mhz(x.khz)).join(', ') + ')' : ''}`).join(', ')}</div>
+          <OeEnsembleList items={s.linking.ensembles.map((e) => ({ eid: e.eid, channels: e.frequencies.map((x) => x.channel ?? mhz(x.khz)) }))} />
         </div>
       )}
     </div>
@@ -379,8 +379,8 @@ function NetworkInfo({ ens }: { ens: Ensemble }) {
           <div className="card-title">{t('oe_services')}</div>
           {oe.map((o, i) => (
             <div key={i} className="net-row">
-              <b>{o.label ?? o.sid}</b> <span className="mono">{o.sid}</span> →{' '}
-              {o.ensembles.map((e) => `${e.eid}${e.channels.filter(Boolean).length ? ' ' + e.channels.filter(Boolean).join(',') : ''}`).join(', ')} {cached(o.cached)}
+              <b>{o.label ?? o.sid}</b> <span className="mono">{o.sid}</span> {cached(o.cached)}
+              <OeEnsembleList items={o.ensembles.map((e) => ({ eid: e.eid, channels: e.channels }))} />
             </div>
           ))}
         </div>

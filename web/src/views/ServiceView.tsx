@@ -10,7 +10,7 @@ import { startRecording, stopRecording } from '../audio/recorder'
 import { player } from '../audio/player'
 import { pageCodec } from '../audio/speaker'
 import { useEffect, useRef } from 'react'
-import { audioCoding, fullSid, hex, mhz, fmMhz, ageShort, whenShort, componentLabel, dlsKey, findService, playingService, secondaries, ANNOUNCEMENT_TYPES, announcementsFor, announcementSource } from '../util'
+import { audioCoding, ensembleEntry, ensembleLabel, fullSid, hex, mhz, fmMhz, ageShort, whenShort, componentLabel, dlsKey, findService, playingService, secondaries, ANNOUNCEMENT_TYPES, announcementsFor, announcementSource } from '../util'
 import type { Announcement } from '../util'
 import { announcementBack, goBack, listenToAnnouncement } from '../announcements'
 import type { Service, Linking, LinkInfo, EnsembleEntry } from '../types'
@@ -59,15 +59,52 @@ function linkingOpen(): boolean {
   }
 }
 
+/** Order of a DAB channel in the band (5A ... 13F), unknown last. */
+function channelOrder(ch: string | null | undefined): number {
+  const m = /^(\d+)([A-F])$/.exec(ch ?? '')
+  return m ? Number(m[1]) * 10 + m[2].charCodeAt(0) - 65 : 1000
+}
+
+/** Other multiplexes of a station (FIG 0/24): the ones on the station list
+ *  here by their label first, then the rest by channel; one to a cell. */
+export function OeEnsembleList({ items }: { items: { eid: string; channels: (string | null)[]; title?: string }[] }) {
+  const list = useStore((s) => s.serviceList)
+  const rows = items
+    .map((e) => {
+      const known = ensembleEntry(list, e.eid, e.channels)
+      // (a multiplex FIG 0/21 gives no frequency of: the channel it was received on here)
+      const channels = e.channels.filter((c): c is string => !!c)
+      return { ...e, channels: channels.length || !known ? channels : [known.channel], label: known?.label.trim() ?? null }
+    })
+    .sort((a, b) => Number(!a.label) - Number(!b.label) || channelOrder(a.channels[0]) - channelOrder(b.channels[0]))
+  return (
+    <div className="oe-grid">
+      {rows.map((e) => (
+        <span key={e.eid} className="oe-item" title={e.title ?? `EId ${e.eid}`}>
+          <span className="oe-ch">{e.channels.join(', ')}</span>
+          {e.label ? <span className="oe-name">{e.label}</span> : null}
+          <span className="hint">{e.label ? e.eid : `EId ${e.eid}`}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function LinkingInfo({ linking, cacheTime }: { linking: Linking; cacheTime?: number }) {
   const t = useT()
-  const { links, frequencies, ensembles } = linking
+  const { links, frequencies } = linking
+  const list = useStore((s) => s.serviceList)
+  // (the multiplex tuned is no other one, though some list it)
+  const tuned = useStore((s) => s.ensemble.eid)
+  const ensembles = linking.ensembles.filter((e) => parseInt(e.eid, 16) !== tuned)
   if (!links.length && !frequencies.length && !ensembles.length) return null
+  // (a multiplex received here: its label)
+  const label = (e: Linking['ensembles'][number]) => ensembleLabel(list, e.eid, e.frequencies.map((x) => x.channel))
   // folded: one line of what there is (FM PI 3100, 92.6 MHz, EId 3E22)
   const brief = [
     ...links.map((l) => `${l.kind} ${l.id}`),
     ...frequencies.flatMap((f) => f.frequencies.map((x) => fmtFreq(f.kind, x))),
-    ...ensembles.map((e) => `EId ${e.eid}`),
+    ...ensembles.map((e) => label(e) ?? `EId ${e.eid}`),
   ]
   const shown = [...new Set(brief)]
   return (
@@ -132,16 +169,16 @@ function LinkingInfo({ linking, cacheTime }: { linking: Linking; cacheTime?: num
       )}
       {ensembles.length > 0 && (
         <div className="link-sec">
-          <h4 title={t('oe_help')}>{t('also_on')}</h4>
-          <div className="link-row">
-            {ensembles.some((e) => e.cached) && <CacheTag time={cacheTime} />}
-            {ensembles.map((e) => (
-              <span key={e.eid} className="chip" title={e.frequencies.map((x) => fmtFreq('DAB', x)).join(', ')}>
-                EId {e.eid}
-                {e.frequencies.length ? ', ' + e.frequencies.map((x) => x.channel ?? mhz(x.khz)).join(', ') : ''}
-              </span>
-            ))}
-          </div>
+          <h4 title={t('oe_help')}>
+            {t('also_on')} {ensembles.some((e) => e.cached) && <CacheTag time={cacheTime} />}
+          </h4>
+          <OeEnsembleList
+            items={ensembles.map((e) => ({
+              eid: e.eid,
+              channels: e.frequencies.map((x) => x.channel ?? mhz(x.khz)),
+              title: `EId ${e.eid}` + (e.frequencies.length ? ', ' + e.frequencies.map((x) => fmtFreq('DAB', x)).join(', ') : ''),
+            }))}
+          />
         </div>
       )}
     </details>

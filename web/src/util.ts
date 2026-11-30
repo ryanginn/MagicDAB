@@ -1,4 +1,4 @@
-import type { AudioFormat, Component, Ensemble, Service } from './types'
+import type { AudioFormat, Component, Ensemble, EnsembleEntry, Service } from './types'
 import { saveInApp } from './desktop'
 
 /** An address of this server ("/background/…") relative to the page, which
@@ -7,6 +7,19 @@ export function pageUrl(u: string): string
 export function pageUrl(u: string | undefined): string | undefined
 export function pageUrl(u: string | undefined) {
   return u && u.startsWith('/') && !u.startsWith('//') ? location.pathname.replace(/[^/]*$/, '') + u.slice(1) : u
+}
+
+/** The label of a multiplex known from the station list by its EId (hex), the
+ *  one on one of the channels given when the EId is on several (other countries). */
+export function ensembleLabel(list: EnsembleEntry[], eid: string, channels: (string | null | undefined)[] = []): string | null {
+  return ensembleEntry(list, eid, channels)?.label.trim() ?? null
+}
+
+/** The multiplex of the station list with this EId (see ensembleLabel). */
+export function ensembleEntry(list: EnsembleEntry[], eid: string, channels: (string | null | undefined)[] = []): EnsembleEntry | null {
+  const n = parseInt(eid, 16)
+  const found = list.filter((e) => e.eid === n && e.label?.trim())
+  return found.find((e) => channels.includes(e.channel)) ?? found[0] ?? null
 }
 
 export function mhz(khz: number) {

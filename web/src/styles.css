@@ -3296,6 +3296,42 @@ table.table {
   margin: 3px 0;
 }
 
+/* other multiplexes of a station (FIG 0/24): channel, label (when known), EId */
+.oe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 3px 14px;
+  margin: 4px 0 2px;
+  font-size: 13px;
+}
+
+.oe-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.oe-ch {
+  min-width: 2.6em;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.oe-name {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oe-item .hint {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .link-kind {
   font-size: 10.5px;
   font-weight: 800;
