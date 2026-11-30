@@ -919,6 +919,8 @@ export const hr = {
   set_soapy_args: "SoapySDR prijamnik",
   set_soapy_hint: "Kako ga uzima SoapySDR, npr. driver=sdrplay; prazno: prvi pronađeni. Treba SoapySDR 0.8 s modulom prijamnika (SDRplay: SDRplay API i SoapySDRPlay3).",
   set_soapy_found: "Pronađeno…",
+  set_soapy_antenna: "Antena",
+  set_soapy_antenna_default: "Zadana prijemnika",
   set_rtltcp_hint: "Adresa rtl_tcp poslužitelja u mreži.",
   set_eti_delay: "Međuspremnik EDI/ETI streama (ms)",
   set_eti_delay_hint: "Kao kašnjenje u ODR-DabMod: okviri idu ravnomjerno svakih 24 ms, kako god ih mreža donosi. 0: kako stižu. Od sljedećeg spajanja.",

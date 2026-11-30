@@ -100,6 +100,8 @@ impl InputDevice for RawFile {
             model: None,
             tuner: None,
             headerless: false,
+            antennas: Vec::new(),
+            antenna: None,
         }
     }
 

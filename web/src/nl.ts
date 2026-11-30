@@ -919,6 +919,8 @@ export const nl = {
   set_soapy_args: "SoapySDR-ontvanger",
   set_soapy_hint: "Zoals SoapySDR het verwacht, bijv. driver=sdrplay; leeg: de eerste die gevonden wordt. Vereist SoapySDR 0.8 met de module van de ontvanger (SDRplay: de SDRplay API en SoapySDRPlay3).",
   set_soapy_found: "Gevonden…",
+  set_soapy_antenna: "Antenne",
+  set_soapy_antenna_default: "Standaard van de ontvanger",
   set_rtltcp_hint: "Adres van een rtl_tcp-server in het netwerk.",
   set_eti_delay: "Buffer van de EDI/ETI-stream (ms)",
   set_eti_delay_hint: "Zoals de vertraging van ODR-DabMod: frames gaan gelijkmatig elke 24 ms verder, hoe het netwerk ze ook aanlevert. 0: zoals ze komen. Vanaf de volgende verbinding.",

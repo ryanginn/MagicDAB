@@ -511,6 +511,9 @@ function Receiver() {
   const ensemble = useStore((st) => st.ensemble)
   if (!s) return null
   const d = state?.device
+  // (SoapySDR: the antenna inputs of the running receiver, and one chosen before)
+  const listedAntennas = d?.kind === 'soapy' ? (d.antennas ?? []) : []
+  const antennas: string[] = dev.antenna && !listedAntennas.includes(dev.antenna) ? [...listedAntennas, dev.antenna] : listedAntennas
   // the stations of the multiplex received (and the one kept, if not on it)
   // (by the SId as the server writes it: hex, no leading zeros)
   const stations = (ensemble.services ?? []).filter((x) => !x.isData).map((x) => ({ sid: x.sid.toString(16).toUpperCase(), label: x.label }))
@@ -618,6 +621,27 @@ function Receiver() {
                 )}
               </div>
             </Row>
+            {antennas.length > 0 && (
+              <Row label={t('set_soapy_antenna')}>
+                <select
+                  value={dev.antenna ?? ''}
+                  onChange={(e) => {
+                    // (the driver's choice: no key, as the server saves it)
+                    const next = { ...dev }
+                    if (e.target.value) next.antenna = e.target.value
+                    else delete next.antenna
+                    setDev(next)
+                  }}
+                >
+                  <option value="">{t('set_soapy_antenna_default')}</option>
+                  {antennas.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </Row>
+            )}
             <Row label="Bias-T" hint={t('set_bias_hint')}>
               <Toggle checked={!!dev.bias_tee} onChange={(v) => setDev({ ...dev, bias_tee: v })} />
             </Row>

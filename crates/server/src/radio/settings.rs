@@ -69,11 +69,20 @@ impl Radio {
                         ) if (a, p, b) == (index, ppm, bias_tee) => Some(*bandwidth),
                         _ => None,
                     };
+                    // (only the antenna: switched on the open receiver if it can)
+                    let antenna_only = match (&self.settings.device, &d) {
+                        (
+                            DeviceConfig::Soapy { args: a, bias_tee: b, antenna: was },
+                            DeviceConfig::Soapy { args, bias_tee, antenna },
+                        ) if (a, b) == (args, bias_tee) && was != antenna => Some(antenna.clone()),
+                        _ => None,
+                    };
                     if d != self.settings.device {
                         self.settings.device = d;
-                        match filter_only {
-                            Some(hz) => self.device.set_bandwidth(hz),
-                            None => device_changed = true,
+                        if let Some(hz) = filter_only {
+                            self.device.set_bandwidth(hz);
+                        } else if !antenna_only.is_some_and(|name| self.device_running && self.device.set_antenna(&name)) {
+                            device_changed = true;
                         }
                     }
                 }

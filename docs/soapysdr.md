@@ -28,6 +28,25 @@ lowest gain to the highest, and for an SDRplay it also:
   on the peaks of DAB;
 - sets the bias-T as in the settings.
 
+## Antenna
+
+A receiver with more than one antenna input gets an **Antenna** choice under
+the receiver field, with the inputs as its SoapySDR module names them, e.g.
+for an SDRplay:
+
+- RSP2: Antenna A, Antenna B, Hi-Z;
+- RSPdx and RSPdx-R2: Antenna A, Antenna B, Antenna C;
+- RSPduo: Tuner 1 50 ohm, Tuner 1 Hi-Z, Tuner 2 50 ohm.
+
+The list shows once the receiver runs; the receiver's default is what the
+module chooses (Antenna A, Tuner 1). The bar at the bottom of the page shows
+the antenna in use, and whoever may tune switches it there too. A change
+switches the running receiver over without opening it again and is kept in
+the settings. The Hi-Z inputs are for long and short wave
+and hear nothing in Band III; Antenna C of an RSPdx (BNC) goes up to
+200 MHz, so it hears channels 5A to 8D only. The RSP1, RSP1A and RSP1B have
+one input, so there is no choice.
+
 ## SDRplay on Linux
 
 1. Install the SDRplay API 3.x from [sdrplay.com](https://www.sdrplay.com/)

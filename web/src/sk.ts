@@ -919,6 +919,8 @@ export const sk = {
   set_soapy_args: "Prijímač SoapySDR",
   set_soapy_hint: "Tak, ako to berie SoapySDR, napr. driver=sdrplay; prázdne: prvý nájdený. Potrebuje SoapySDR 0.8 s modulom prijímača (SDRplay: SDRplay API a SoapySDRPlay3).",
   set_soapy_found: "Nájdené…",
+  set_soapy_antenna: "Anténa",
+  set_soapy_antenna_default: "Predvolená prijímača",
   set_rtltcp_hint: "Adresa servera rtl_tcp v sieti.",
   set_eti_delay: "Buffer streamu EDI/ETI (ms)",
   set_eti_delay_hint: "Ako oneskorenie v ODR-DabMod: rámce idú rovnomerne každých 24 ms, nech ich sieť prináša akokoľvek. 0: ako prichádzajú. Od ďalšieho pripojenia.",

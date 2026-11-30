@@ -919,6 +919,8 @@ export const bg = {
   set_soapy_args: "SoapySDR приемник",
   set_soapy_hint: "Както го приема SoapySDR, напр. driver=sdrplay; празно: първият открит. Нужен е SoapySDR 0.8 с модула на приемника (SDRplay: SDRplay API и SoapySDRPlay3).",
   set_soapy_found: "Открити…",
+  set_soapy_antenna: "Антена",
+  set_soapy_antenna_default: "По подразбиране на приемника",
   set_rtltcp_hint: "Адрес на rtl_tcp сървър в мрежата.",
   set_eti_delay: "Буфер на EDI/ETI потока (ms)",
   set_eti_delay_hint: "Като закъснението в ODR-DabMod: кадрите продължават равномерно на всеки 24 ms, както и да ги носи мрежата. 0: както пристигат. От следващото свързване.",

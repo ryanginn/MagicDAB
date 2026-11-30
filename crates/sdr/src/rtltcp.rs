@@ -178,6 +178,8 @@ impl InputDevice for RtlTcp {
             model: None,
             tuner: self.shared.as_ref().and_then(|sh| crate::rtl_tuner_name(sh.tuner.load(Ordering::Relaxed) as i64)),
             headerless: self.shared.as_ref().is_some_and(|sh| sh.headerless.load(Ordering::Relaxed)),
+            antennas: Vec::new(),
+            antenna: None,
         }
     }
 

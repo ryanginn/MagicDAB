@@ -470,7 +470,15 @@ impl Radio {
         let fixed_channel = settings.lock_channel.clone();
         let service_lock = settings.lock_service.as_deref().and_then(|s| u32::from_str_radix(s, 16).ok()).filter(|s| *s != 0);
         let device_from_args = settings_override.is_some();
-        if let Some(d) = settings_override {
+        if let Some(mut d) = settings_override {
+            // (--soapy: the antenna chosen in the settings for the same receiver stays)
+            if let DeviceConfig::Soapy { args, antenna, .. } = &mut d {
+                if let DeviceConfig::Soapy { args: saved, antenna: chosen, .. } = &settings.device {
+                    if args == saved && antenna.is_empty() {
+                        antenna.clone_from(chosen);
+                    }
+                }
+            }
             settings.device = d;
         }
         let mut sessions = crate::sessions::Sessions::load(&data_dir);

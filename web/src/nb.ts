@@ -919,6 +919,8 @@ export const nb = {
   set_soapy_args: "SoapySDR-mottaker",
   set_soapy_hint: "Slik SoapySDR tar det, f.eks. driver=sdrplay; tomt: den første som finnes. Trenger SoapySDR 0.8 med mottakerens modul (SDRplay: SDRplay API og SoapySDRPlay3).",
   set_soapy_found: "Funnet…",
+  set_soapy_antenna: "Antenne",
+  set_soapy_antenna_default: "Mottakerens standard",
   set_rtltcp_hint: "Adressen til en rtl_tcp-server i nettverket.",
   set_eti_delay: "Buffer for EDI/ETI-strømmen (ms)",
   set_eti_delay_hint: "Som forsinkelsen i ODR-DabMod: rammene går jevnt hvert 24. ms uansett hvordan nettverket leverer dem. 0: slik de kommer. Fra neste tilkobling.",

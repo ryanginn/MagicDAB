@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Headphones, Layers, CalendarClock, GalleryVerticalEnd, MapPinned, ScanSearch, AudioWaveform, SlidersHorizontal,
   Ellipsis, Volume2, VolumeX, ScrollText, Info as InfoIcon, LogIn, LogOut, Play, Square, Users, Radio, FileCode2, X, RadioReceiver, Link2,
-  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power,
+  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power, Antenna,
 } from 'lucide-react'
 import { useStore, type View } from './store'
 import { androidApp, desktop, desktopToken, installApk } from './desktop'
 import { useT, weekday } from './i18n'
-import { setVolume, toggleMute, toggleAudio, logout, stopScan, tuningLocked } from './actions'
+import { setVolume, toggleMute, toggleAudio, logout, stopScan, tuningLocked, setAntenna } from './actions'
 import { setSubscriptions, send, reconnectAfterKick } from './ws'
 import { SignalBars, Logo, useDismiss, Markdown, MagicDabLogo } from './components/common'
 import { signalLevel, dlsKey, playingService } from './util'
@@ -440,6 +440,32 @@ function TuneAnnouncer() {
   )
 }
 
+/** The antenna input in use, for a receiver with more than one (SoapySDR);
+ *  whoever may tune switches it here. */
+function AntennaChip() {
+  const t = useT()
+  const antennas = useStore((s) => s.state?.device?.antennas)
+  const antenna = useStore((s) => s.state?.device?.antenna)
+  const locked = useStore((s) => tuningLocked(s))
+  if (!antennas || antennas.length < 2) return null
+  return (
+    <label className="antenna-chip" title={t('set_soapy_antenna')}>
+      <Antenna size={15} aria-hidden />
+      {locked ? (
+        <span>{antenna}</span>
+      ) : (
+        <select value={antenna ?? ''} aria-label={t('set_soapy_antenna')} onChange={(e) => setAntenna(e.target.value)}>
+          {antennas.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      )}
+    </label>
+  )
+}
+
 function StatusBar() {
   const t = useT()
   const signal = useStore((s) => s.signal)
@@ -461,6 +487,7 @@ function StatusBar() {
         {signalText(signal, t)}
       </span>
       <span className="ens-chip">{ensLabel}</span>
+      <AntennaChip />
       <div className="center">
         <Clock />
       </div>

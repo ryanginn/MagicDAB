@@ -94,6 +94,9 @@ export interface DeviceStatus {
   model?: string
   /** the tuner chip, when the device says it (R820T, R828D, ...) */
   tuner?: string
+  /** antenna inputs of the open receiver as its driver names them (SoapySDR, more than one), and the one in use */
+  antennas?: string[]
+  antenna?: string
 }
 
 export interface ScanState {

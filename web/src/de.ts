@@ -905,6 +905,8 @@ export const de = {
   set_soapy_args: "SoapySDR-Empfänger",
   set_soapy_hint: "Eingabe im Format von SoapySDR, z. B. driver=sdrplay; leer: das erste gefundene Gerät. Benötigt SoapySDR 0.8 mit Empfangsmodul (SDRplay: SDRplay API und SoapySDRPlay3).",
   set_soapy_found: "Gefunden …",
+  set_soapy_antenna: "Antenne",
+  set_soapy_antenna_default: "Standard des Empfängers",
   set_rtltcp_hint: "Adresse eines rtl_tcp-Servers im Netzwerk.",
   set_eti_delay: "Puffer für EDI-/ETI-Datenstrom (ms)",
   set_eti_delay_hint: "Wie die Verzögerung in ODR-DabMod: Frames werden unabhängig davon, wie sie das Netzwerk liefert, gleichmäßig alle 24 ms ausgegeben. 0: sofort. Gilt ab der nächsten Verbindung.",

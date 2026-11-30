@@ -70,6 +70,9 @@ struct Api {
     set_gain_mode: unsafe extern "C" fn(Dev, c_int, usize, bool) -> c_int,
     set_dc_offset_mode: Option<unsafe extern "C" fn(Dev, c_int, usize, bool) -> c_int>,
     write_setting: unsafe extern "C" fn(Dev, *const c_char, *const c_char) -> c_int,
+    list_antennas: unsafe extern "C" fn(Dev, c_int, usize, *mut usize) -> *mut *mut c_char,
+    set_antenna: unsafe extern "C" fn(Dev, c_int, usize, *const c_char) -> c_int,
+    get_antenna: unsafe extern "C" fn(Dev, c_int, usize) -> *mut c_char,
     setup_stream: unsafe extern "C" fn(Dev, c_int, *const c_char, *const usize, usize, *const Kwargs) -> Stream,
     close_stream: unsafe extern "C" fn(Dev, Stream) -> c_int,
     activate_stream: unsafe extern "C" fn(Dev, Stream, c_int, c_longlong, usize) -> c_int,
@@ -137,6 +140,9 @@ fn load_api() -> Result<Api, String> {
                 set_gain_mode: sym!(b"SoapySDRDevice_setGainMode\0"),
                 set_dc_offset_mode: opt!(b"SoapySDRDevice_setDCOffsetMode\0"),
                 write_setting: sym!(b"SoapySDRDevice_writeSetting\0"),
+                list_antennas: sym!(b"SoapySDRDevice_listAntennas\0"),
+                set_antenna: sym!(b"SoapySDRDevice_setAntenna\0"),
+                get_antenna: sym!(b"SoapySDRDevice_getAntenna\0"),
                 setup_stream: sym!(b"SoapySDRDevice_setupStream\0"),
                 close_stream: sym!(b"SoapySDRDevice_closeStream\0"),
                 activate_stream: sym!(b"SoapySDRDevice_activateStream\0"),
@@ -179,6 +185,21 @@ fn take_string(api: &Api, p: *mut c_char) -> String {
     let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
     unsafe { (api.free)(p as *mut c_void) };
     s
+}
+
+/// A list of strings SoapySDR made for us (freed here).
+fn take_strings(api: &Api, p: *mut *mut c_char, n: usize) -> Vec<String> {
+    if p.is_null() {
+        return Vec::new();
+    }
+    let list = (0..n)
+        .map(|i| unsafe { *p.add(i) })
+        .filter(|s| !s.is_null())
+        .map(|s| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
+        .collect();
+    let mut p = p;
+    unsafe { (api.strings_clear)(&mut p, n) };
+    list
 }
 
 fn cstr(s: &str) -> CString {
@@ -428,13 +449,18 @@ pub struct SoapySdr {
     name: String,
     /// SDRplay: gain reductions and settings of its own.
     sdrplay: bool,
+    /// The antenna input asked for (empty: the driver's choice), the ones
+    /// the open receiver has and the one it uses.
+    antenna: String,
+    antennas: Vec<String>,
+    antenna_now: Option<String>,
 }
 
 unsafe impl Send for SoapySdr {}
 
 impl SoapySdr {
     /// `args`: SoapySDR device arguments ("driver=sdrplay", "driver=airspy,serial=…"), empty for the first receiver found.
-    pub fn new(args: String, bias_tee: bool) -> Self {
+    pub fn new(args: String, bias_tee: bool, antenna: String) -> Self {
         SoapySdr {
             args,
             bias_tee,
@@ -448,6 +474,9 @@ impl SoapySdr {
             error: None,
             name: String::new(),
             sdrplay: false,
+            antenna: antenna.trim().to_string(),
+            antennas: Vec::new(),
+            antenna_now: None,
         }
     }
 
@@ -455,6 +484,25 @@ impl SoapySdr {
         let (k, v) = (cstr(key), cstr(value));
         if unsafe { (api.write_setting)(dev, k.as_ptr(), v.as_ptr()) } != 0 {
             log::debug!("{}", last_error(api, &format!("SoapySDR: setting {key}={value}")));
+        }
+    }
+
+    fn antenna_in_use(api: &Api, dev: Dev) -> Option<String> {
+        Some(take_string(api, unsafe { (api.get_antenna)(dev, SOAPY_SDR_RX, 0) })).filter(|a| !a.is_empty())
+    }
+
+    /// The antenna input asked for, if the receiver has one by that name.
+    fn select_antenna(&self, api: &Api, dev: Dev) {
+        if self.antenna.is_empty() {
+            return;
+        }
+        if !self.antennas.contains(&self.antenna) {
+            log::warn!("SoapySDR: {} has no antenna \"{}\" (it has: {})", self.name, self.antenna, self.antennas.join(", "));
+            return;
+        }
+        let name = cstr(&self.antenna);
+        if unsafe { (api.set_antenna)(dev, SOAPY_SDR_RX, 0, name.as_ptr()) } != 0 {
+            log::warn!("{}", last_error(api, &format!("SoapySDR: cannot choose the antenna {}", self.antenna)));
         }
     }
 
@@ -467,18 +515,7 @@ impl SoapySdr {
 
     fn gain_table(&mut self, api: &Api, dev: Dev) -> Vec<Step> {
         let mut n = 0usize;
-        let names = unsafe { (api.list_gains)(dev, SOAPY_SDR_RX, 0, &mut n) };
-        let mut gains = Vec::new();
-        if !names.is_null() {
-            for i in 0..n {
-                let p = unsafe { *names.add(i) };
-                if !p.is_null() {
-                    gains.push(unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned());
-                }
-            }
-            let mut names = names;
-            unsafe { (api.strings_clear)(&mut names, n) };
-        }
+        let gains = take_strings(api, unsafe { (api.list_gains)(dev, SOAPY_SDR_RX, 0, &mut n) }, n);
         self.sdrplay = gains.iter().any(|g| g == "RFGR") && gains.iter().any(|g| g == "IFGR");
         let table = if self.sdrplay {
             let rf = unsafe { (api.get_gain_element_range)(dev, SOAPY_SDR_RX, 0, c"RFGR".as_ptr()) };
@@ -508,6 +545,10 @@ impl SoapySdr {
         let driver = take_string(api, unsafe { (api.driver_key)(dev) });
         let hardware = take_string(api, unsafe { (api.hardware_key)(dev) });
         self.name = format!("{driver} {hardware}").trim().to_string();
+        // (first: an RSPduo opens its other tuner for "Tuner 2")
+        let mut n = 0usize;
+        self.antennas = take_strings(api, unsafe { (api.list_antennas)(dev, SOAPY_SDR_RX, 0, &mut n) }, n);
+        self.select_antenna(api, dev);
         let table = self.gain_table(api, dev);
         let fail = |what: &str| {
             let e = last_error(api, what);
@@ -553,6 +594,14 @@ impl SoapySdr {
         // (some SoapySDRPlay3 versions apply these only once streaming)
         if self.sdrplay {
             self.sdrplay_settings(api, dev);
+        }
+        self.antenna_now = Self::antenna_in_use(api, dev);
+        if self.antennas.contains(&self.antenna) && self.antenna_now.as_ref() != Some(&self.antenna) {
+            self.select_antenna(api, dev);
+            self.antenna_now = Self::antenna_in_use(api, dev);
+        }
+        if self.antennas.len() > 1 {
+            log::info!("SoapySDR: antenna {} (of {})", self.antenna_now.as_deref().unwrap_or("?"), self.antennas.join(", "));
         }
         let tenths: Vec<i32> = table.iter().map(|s| (s.db * 10.0).round() as i32).collect();
         let start = default_gain_index(&tenths);
@@ -639,6 +688,8 @@ impl InputDevice for SoapySdr {
             rf_level,
             gain_room,
             error: self.error.clone(),
+            antennas: if self.shared.is_some() && self.antennas.len() > 1 { self.antennas.clone() } else { Vec::new() },
+            antenna: self.antenna_now.clone().filter(|_| self.shared.is_some() && self.antennas.len() > 1),
             ..Default::default()
         }
     }
@@ -717,6 +768,27 @@ impl InputDevice for SoapySdr {
                 unsafe { f(sh.dev.0, SOAPY_SDR_RX, 0, ppm as f64) };
             }
         }
+    }
+
+    fn set_antenna(&mut self, name: &str) -> bool {
+        self.antenna = name.trim().to_string();
+        // (back to the driver's choice, or one it does not list: opened again)
+        let (Some(sh), Ok(api)) = (&self.shared, api()) else { return false };
+        if self.antenna.is_empty() || !self.antennas.contains(&self.antenna) {
+            return false;
+        }
+        let now = {
+            let _g = sh.ctrl.lock().unwrap();
+            self.select_antenna(api, sh.dev.0);
+            Self::antenna_in_use(api, sh.dev.0)
+        };
+        let done = now.as_ref() == Some(&self.antenna);
+        self.antenna_now = now;
+        sh.level.restart();
+        if done {
+            log::info!("SoapySDR: antenna {}", self.antenna);
+        }
+        done
     }
 }
 

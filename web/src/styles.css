@@ -449,6 +449,24 @@ a {
   max-width: 30vw;
 }
 
+.statusbar .antenna-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.statusbar .antenna-chip select {
+  border: 1px solid var(--divider-soft);
+  border-radius: 6px;
+  background: transparent;
+  padding: 1px 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .statusbar .center {
   flex: 1;
   text-align: center;

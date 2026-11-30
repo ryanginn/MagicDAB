@@ -143,6 +143,12 @@ export function fmAntenna(n: number) {
   send({ type: 'fmAntenna', antenna: n })
 }
 
+/** Another antenna input of the receiver (SoapySDR, DeviceStatus.antennas): like tuning. */
+export function setAntenna(name: string) {
+  if (tuneRefused(useStore.getState())) return
+  send({ type: 'antenna', name })
+}
+
 export function fmScan() {
   send({ type: 'fmScan' })
 }

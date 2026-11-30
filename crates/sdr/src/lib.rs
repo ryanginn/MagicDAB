@@ -80,6 +80,13 @@ pub struct DeviceStatus {
     /// samples of a tuner at all (no raw recording of it).
     #[serde(skip)]
     pub headerless: bool,
+    /// The antenna inputs of the open receiver, as its driver names them
+    /// (SoapySDR: "Antenna A", "Antenna B", ... of an SDRplay RSPdx), and
+    /// the one in use; empty for a receiver with one input or none known.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub antennas: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antenna: Option<String>,
 }
 
 /// The tuner chip of an RTL-SDR by librtlsdr's number (`rtlsdr_get_tuner_type`,
@@ -111,6 +118,11 @@ pub trait InputDevice: Send {
     /// default. A lower limit applies at once; up to a higher one the AGC climbs
     /// as far as the signal level allows, or with `jump` the gain goes straight there.
     fn set_gain_ceiling(&mut self, _index: Option<usize>, _jump: bool) {}
+    /// Another antenna input on the running receiver (DeviceStatus::antennas);
+    /// false when it cannot switch without opening the receiver again.
+    fn set_antenna(&mut self, _name: &str) -> bool {
+        false
+    }
 }
 
 /// Convert unsigned 8 bit IQ samples (RTL-SDR format) into complex floats.
@@ -181,6 +193,10 @@ pub enum DeviceConfig {
         args: String,
         #[serde(default)]
         bias_tee: bool,
+        /// The antenna input by the name the driver lists ("Antenna B");
+        /// empty: the driver's own choice.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        antenna: String,
     },
 }
 
@@ -226,7 +242,7 @@ pub fn open(config: &DeviceConfig) -> Box<dyn InputDevice> {
         DeviceConfig::None => Box::new(NoDevice),
         DeviceConfig::Dtr100 => Box::new(HardwareReceiver),
         DeviceConfig::HackRf { serial } => Box::new(hackrf::HackRf::new(serial.clone())),
-        DeviceConfig::Soapy { args, bias_tee } => Box::new(soapysdr::SoapySdr::new(args.clone(), *bias_tee)),
+        DeviceConfig::Soapy { args, bias_tee, antenna } => Box::new(soapysdr::SoapySdr::new(args.clone(), *bias_tee, antenna.clone())),
     }
 }
 

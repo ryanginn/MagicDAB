@@ -920,6 +920,8 @@ export const fr = {
   set_soapy_args: "Récepteur SoapySDR",
   set_soapy_hint: "Au format de SoapySDR, p. ex. driver=sdrplay ; vide : le premier trouvé. Nécessite SoapySDR 0.8 avec le module du récepteur (SDRplay : l'API SDRplay et SoapySDRPlay3).",
   set_soapy_found: "Trouvés…",
+  set_soapy_antenna: "Antenne",
+  set_soapy_antenna_default: "Par défaut du récepteur",
   set_rtltcp_hint: "Adresse d'un serveur rtl_tcp du réseau.",
   set_eti_delay: "Tampon du flux EDI/ETI (ms)",
   set_eti_delay_hint: "Comme le délai d'ODR-DabMod : les trames sont transmises régulièrement toutes les 24 ms, quelle que soit la façon dont le réseau les apporte. 0 : telles qu'elles arrivent. À partir de la prochaine connexion.",

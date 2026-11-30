@@ -509,6 +509,33 @@ impl Radio {
                     fm.tuner.antenna(n as u8);
                 }
             }
+            "antenna" => {
+                // (like the FM antenna: whoever may tune; kept in the settings)
+                if !can_tune(&self.hub, &self.settings, client) {
+                    self.notice(client, "warning", "tuner_locked");
+                    return;
+                }
+                let Some(name) = msg["name"].as_str() else { return };
+                if !self.device.status().antennas.iter().any(|a| a == name) {
+                    return;
+                }
+                let DeviceConfig::Soapy { antenna, .. } = &mut self.settings.device else { return };
+                if *antenna == name {
+                    return;
+                }
+                *antenna = name.to_string();
+                log::info!("client {client} ({}) switches the antenna to {name}", self.client_ip(client));
+                self.store.save(&self.settings);
+                if !(self.device_running && self.device.set_antenna(name)) {
+                    self.reopen_device();
+                }
+                for id in self.hub.ids() {
+                    if self.hub.is_admin(id) {
+                        self.hub.send(id, text(&self.settings_json()));
+                    }
+                }
+                self.broadcast_state();
+            }
             "fmTune" | "fmScan" => {
                 if !can_tune(&self.hub, &self.settings, client) {
                     self.notice(client, "warning", "tuner_locked");
