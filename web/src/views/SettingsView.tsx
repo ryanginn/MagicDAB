@@ -13,6 +13,7 @@ import { Card, Choice, Row, SaveBar, Toggle, fieldOk, rule, useDraft, useField }
 import { LocationMap, parseLocation } from '../components/SetupWizard'
 import AccessSettings from './AccessSettings'
 import ApiSettings from './ApiSettings'
+import GpsSettings from './GpsSettings'
 import { pageUrl } from '../util'
 
 /** Stable fallback for store selectors (a new [] each time loops with zustand 5). */
@@ -23,11 +24,11 @@ type Tab = 'general' | 'station' | 'receiver' | 'fm' | 'tii' | 'internet' | 'acc
 /** Tabs of the server settings (admins), in this order. */
 const SERVER_TABS: Tab[] = ['station', 'receiver', 'fm', 'tii', 'internet', 'access', 'api', 'tunnel']
 /** Not in the Android app: its server is for the phone only (Settings::phone_only). */
-const PUBLIC_TABS: Tab[] = ['access', 'api', 'tunnel', 'fm']
+const PUBLIC_TABS: Tab[] = ['api', 'fm']
 
 /** Where each field of the draft is (a mark on the tab with changes). */
 const TAB_OF: Record<string, Tab> = {
-  stationName: 'station', description: 'station', location: 'station', backgroundImage: 'station', serverMap: 'station', sourceUrl: 'station', openBrowser: 'station',
+  stationName: 'station', description: 'station', location: 'station', gps: 'station', deadZone: 'station', backgroundImage: 'station', serverMap: 'station', sourceUrl: 'station', openBrowser: 'station',
   device: 'receiver', ppm: 'receiver', lockChannel: 'receiver', lockService: 'receiver', channelMaps: 'receiver', etiDelayMs: 'receiver', listenerMultiplex: 'receiver', listenerMultiplexLimit: 'receiver', idleScan: 'receiver', maxServices: 'receiver', streams: 'receiver', backgroundPad: 'receiver', monitorAll: 'receiver', apiPublicRead: 'api', spi: 'receiver', opusBitrate: 'receiver',
   fmEnabled: 'fm', fmPort: 'fm', fmAudio: 'fm', fmAntennas: 'fm', linkingEnabled: 'fm', linkingMatchLevel: 'fm',
   tiiMode: 'tii', tiiLog: 'tii',
@@ -298,11 +299,10 @@ function Station() {
         <Row label={t('station_name')} hint={t('set_station_name_hint')}>
           <input type="text" className={fieldOk('stationName', name) ? '' : 'invalid'} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </Row>
-        {!androidApp && (
-          <Row label={t('server_description')} hint={t('server_description_help')} wide>
-            <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </Row>
-        )}
+        {/* (the app too: its page through the tunnel) */}
+        <Row label={t('server_description')} hint={t('server_description_help')} wide>
+          <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} />
+        </Row>
         <Row label={t('rx_location')} hint={t('set_location_hint')}>
           <div className="set-inline">
             <input type="text" className={fieldOk('location', loc) ? '' : 'invalid'} value={loc} placeholder="52.2297, 21.0122" onChange={(e) => setLoc(e.target.value)} />
@@ -324,7 +324,9 @@ function Station() {
           </div>
         </Row>
       </Card>
-      {!androidApp && !embedded && <ServerMap />}
+      <GpsSettings />
+      {/* (the Android app too: a receiver on the road, through its tunnel) */}
+      {!embedded && <ServerMap />}
       {!androidApp && (
       <Card title={t('set_card_setup')}>
         {/* (inside another program: it sets MagicDAB up) */}

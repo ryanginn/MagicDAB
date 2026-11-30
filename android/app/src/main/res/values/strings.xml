@@ -5,6 +5,7 @@
     <string name="server_problem">The receiver does not start (%1$s).\n\n%2$s</string>
     <string name="server_ended">ended with code %d</string>
     <string name="running">The receiver is running</string>
+    <string name="serving">The receiver serves others (tunnel)</string>
     <string name="play">Play</string>
     <string name="stop">Stop</string>
     <string name="quit">Quit</string>

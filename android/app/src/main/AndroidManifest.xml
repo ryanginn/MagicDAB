@@ -3,11 +3,17 @@
 
     <!-- the server on 127.0.0.1 (the page's only address), station logos -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- playing on with the screen off -->
+    <!-- playing on with the screen off (and serving others through the tunnel) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the receiver's position from the phone's GPS (Settings > Station > GPS),
+         also with the app out of sight: a location foreground service then -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- a new version of the app from its release page (Updater: Android asks the user) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -59,6 +65,6 @@
         <service
             android:name=".RadioService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|location" />
     </application>
 </manifest>

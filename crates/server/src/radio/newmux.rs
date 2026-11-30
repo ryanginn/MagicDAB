@@ -120,7 +120,8 @@ impl Radio {
     fn newmux_finish(&mut self, ended: &str) {
         let Some(p) = self.newmux.take() else { return };
         let n = p.seconds.max(1) as f32;
-        let loc = self.settings.location.clone();
+        // (a report goes out: the position others may see)
+        let loc = self.settings.public_location();
         let r1 = |v: f32| (v * 10.0).round() / 10.0;
         // (a code of a second or two is a false detection)
         let mut transmitters: Vec<ReportTx> = p

@@ -323,6 +323,7 @@ impl Radio {
         self.tii_codes.clear();
         self.tii_count.clear();
         self.tii = json!({"type": "tii", "codes": []});
+        self.tii_admin = None;
         self.signal = SignalInfo::default();
         self.data_progress.clear();
         self.hub.broadcast_main(text(&self.data_progress_json()));

@@ -47,6 +47,9 @@ FAAD_VERSION=2.11.2
 # (build/android/rtlsdr-open-fd.patch); 2.0.3 knows the RTL-SDR Blog V4
 LIBUSB_VERSION=1.0.27
 RTLSDR_VERSION=2.0.3
+# frpc for the tunnel (Settings > Tunnel): frp's own Android build, arm64
+# only; the release of tunnel.rs FRP_VERSION
+FRP_VERSION=0.72.0
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 # sources and builds of the codecs (CI caches it)
 DEPS="${CODECS_DIR:-$TARGET_DIR/android}"
@@ -168,6 +171,16 @@ for abi in $ABIS; do
     mkdir -p "$JNI/$abi"
     cp "$TARGET_DIR/$target/release/magicdab" "$JNI/$abi/libmagicdab.so"
     cp "$RTLSDR_SO" "$JNI/$abi/librtlsdr.so"
+    # (a program like the server: libfrpc.so, run by it via MAGICDAB_FRPC)
+    if [ "$abi" = arm64-v8a ]; then
+        frp="$DEPS/frp-$FRP_VERSION-android_arm64"
+        if [ ! -f "$frp/frpc" ]; then
+            mkdir -p "$frp"
+            build/fetch.sh "https://github.com/fatedier/frp/releases/download/v$FRP_VERSION/frp_${FRP_VERSION}_android_arm64.tar.gz" |
+                tar xz -C "$frp" --strip-components=1 "frp_${FRP_VERSION}_android_arm64/frpc"
+        fi
+        cp "$frp/frpc" "$JNI/$abi/libfrpc.so"
+    fi
     ls -l "$JNI/$abi/libmagicdab.so"
 done
 

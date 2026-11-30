@@ -2,8 +2,10 @@ package pl.techkrzysiek.magicdab
 
 import android.content.Context
 import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.URL
 import java.security.SecureRandom
 
 /** What the activity, the service and the page share in the app's process. */
@@ -26,7 +28,11 @@ object MagicDab {
     var visible = false
         set(value) {
             field = value
-            RadioService.instance?.idleCheck()
+            RadioService.instance?.let {
+                it.idleCheck()
+                // (the GPS out of sight too: its foreground service may only start now)
+                if (value) it.locationChanged()
+            }
         }
 
     /** The page (for the media controls and the server's state). */
@@ -63,6 +69,31 @@ object MagicDab {
     fun serverChanged() {
         val a = page?.get() ?: return
         a.runOnUiThread { a.showServer() }
+    }
+
+    /**
+     * A request to the app's own server, on the paths only the app may use
+     * (x-magicdab-instance, crates/server/src/main.rs): a POST with [body].
+     * Its answer, or null. Not on the main thread.
+     */
+    fun local(context: Context, path: String, body: String? = null): String? = try {
+        val c = URL("http://127.0.0.1:${port(context)}$path").openConnection() as HttpURLConnection
+        c.connectTimeout = 1000
+        c.readTimeout = 2000
+        c.setRequestProperty("x-magicdab-instance", token)
+        try {
+            if (body != null) {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
+            if (c.responseCode / 100 == 2) c.inputStream.bufferedReader().use { it.readText() } else null
+        } finally {
+            c.disconnect()
+        }
+    } catch (e: Exception) {
+        null
     }
 
     fun prefs(context: Context) = context.getSharedPreferences("magicdab", Context.MODE_PRIVATE)

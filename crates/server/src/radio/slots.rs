@@ -610,7 +610,7 @@ impl Radio {
             Some(e) if id != 0 => self.slot_state_json(e),
             _ => {
                 let ens = self.ensemble_message();
-                for m in [text(&self.state_json()), ens, text(&self.signal_json()), text(&self.time_json()), text(&self.tii)] {
+                for m in [text(&self.state_json()), ens, text(&self.signal_json()), text(&self.time_json()), text(self.tii_for(client))] {
                     self.hub.send(client, m);
                 }
                 self.hub.send(client, text(&self.data_progress_json()));
@@ -1041,9 +1041,10 @@ impl Radio {
                 Side::Tii(v) => {
                     let codes = super::rx::tii_codes_from(&v["codes"]);
                     let ens = &s.ensemble;
+                    // (a side receiver's listeners: the position others may see, gps.rs)
                     let tii = super::rx::tii_view(
                         &self.txdb,
-                        self.settings.location.as_ref(),
+                        self.settings.public_location().as_ref(),
                         &codes,
                         ens.eid.unwrap_or(0),
                         ens.ecc,

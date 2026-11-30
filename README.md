@@ -12,7 +12,9 @@ listeners in the browser, each on the station of their choice.
   multiplexes heard for the first time and a report of their first minute
   (mean and peak SNR, transmitters by TII with distance and bearing).
 - **Extras:** RadioDNS and RadioVIS, DAB/FM service following with an
-  FM-DX-Tuner (TEF668x), loudness meter (EBU R128), public tunnel; on the
+  FM-DX-Tuner (TEF668x), loudness meter (EBU R128), public tunnel, the
+  receiver's position from a GPS (USB, gpsd, the phone) with a dead zone
+  that others do not see into (`docs/gps.md`); on the
   computer it runs on the program plays the sound itself (Windows, Linux
   desktop, Android), the browser decodes nothing.
 - **Packages:** Docker, Linux, Windows application with updates, Android app
@@ -92,9 +94,9 @@ Help, ideas, tunnels for your server and the multiplex changes heard by MagicDAB
 - Android: download `MagicDAB-<version>-android.apk` from
   [the latest release](https://github.com/techkrzysiek/MagicDAB/releases/latest)
   and install it on the phone. The app opens the RTL-SDR stick on USB OTG
-  itself (no driver app) and plays in the background with the screen off;
-  its receiver is for the phone only: no tunnel, no server map, no chat
-  (see `docs/android.md`). New versions come from the app (Settings >
+  itself (no driver app) and plays in the background with the screen off.
+  It can serve others through the tunnel and show on the server map, its
+  position from the phone's GPS (see `docs/android.md`, `docs/gps.md`). New versions come from the app (Settings >
   Internet > Updates; Android asks before it installs them).
 - macOS (untested): download `MagicDAB-<version>-macos.zip` from
   [the latest release](https://github.com/techkrzysiek/MagicDAB/releases/latest),

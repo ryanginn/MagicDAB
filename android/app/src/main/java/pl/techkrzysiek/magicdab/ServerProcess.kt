@@ -86,6 +86,8 @@ class ServerProcess(
             put("MAGICDAB_TOKEN", MagicDab.token)
             // the stick, opened by the app (UsbBridge, crates/sdr/src/android_usb.rs)
             put("MAGICDAB_USB_SOCKET", usbSocket)
+            // frpc for the tunnel, a program shipped like the server (build/android/build.sh; arm64 only)
+            File(context.applicationInfo.nativeLibraryDir, "libfrpc.so").takeIf { it.isFile }?.let { put("MAGICDAB_FRPC", it.path) }
             // (debug builds: the demodulator's profile in the log while files/profile exists)
             if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && File(context.filesDir, "profile").exists()) {
                 put("MAGICDAB_PROFILE", "1")

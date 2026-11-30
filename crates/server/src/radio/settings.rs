@@ -42,6 +42,22 @@ impl Radio {
         if let Some(v) = s.get("location") {
             self.settings.location = serde_json::from_value::<Location>(v.clone()).ok();
         }
+        let mut gps_changed = false;
+        if let Some(v) = s.get("gps") {
+            if let Ok(g) = serde_json::from_value::<crate::gps::GpsConfig>(v.clone()) {
+                gps_changed = g != self.settings.gps;
+                self.settings.gps = g;
+            }
+        }
+        if let Some(v) = s.get("deadZone") {
+            if let Ok(mut z) = serde_json::from_value::<crate::gps::DeadZone>(v.clone()) {
+                // (where the made-up point lies stays: a page's copy of the
+                // seed is rounded, and a point that moved could be averaged)
+                z.seed = self.settings.dead_zone.seed;
+                z.radius = z.radius.clamp(100, 100_000);
+                self.settings.dead_zone = z;
+            }
+        }
         if let Some(v) = s.get("gain") {
             if let Ok(g) = serde_json::from_value::<GainMode>(v.clone()) {
                 self.settings.gain = g.clone();
@@ -375,6 +391,11 @@ impl Radio {
         // (the Android app: another input than its stick stays out)
         self.settings.phone_only(cfg!(target_os = "android"));
         self.settings.embedded(crate::embed::embedded());
+        if gps_changed {
+            self.gps_settings_changed();
+        }
+        // (the tunnel on or off: the app stays or may stop)
+        self.tell_app();
         // (also after a new location, tunnel or name)
         self.server_map.configure(crate::servermap::Target::from_settings(&self.settings), s.get("serverMap").is_some());
         self.store.save(&self.settings);
@@ -387,8 +408,8 @@ impl Radio {
         }
         // side slots the settings no longer allow (own multiplexes off, a map changed)
         self.check_slots();
-        self.tii = self.tii_json();
-        self.hub.broadcast_main(text(&self.tii));
+        self.refresh_tii();
+        self.broadcast_tii();
         for id in self.hub.ids() {
             let h = self.hello_json(id);
             self.hub.send(id, text(&h));

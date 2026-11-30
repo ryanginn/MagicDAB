@@ -4,6 +4,7 @@
     <string name="server_problem">Odbiornik się nie uruchamia (%1$s).\n\n%2$s</string>
     <string name="server_ended">zakończył się z kodem %d</string>
     <string name="running">Odbiornik działa</string>
+    <string name="serving">Odbiornik działa dla innych (tunel)</string>
     <string name="play">Graj</string>
     <string name="stop">Zatrzymaj</string>
     <string name="quit">Zamknij</string>

@@ -27,12 +27,16 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
+import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /**
  * Keeps the receiver running: the server process, and the app's process
  * itself while the page plays with the screen off (a foreground service of
  * the media playback kind, its notification with the station and controls).
- * Without listening and out of sight it stops after a while (battery).
+ * Without listening and out of sight it stops after a while (battery), unless
+ * the tunnel serves others: then it runs on, the app closed too. The phone's
+ * GPS for the server's position (PhoneLocation) is in here as well.
  */
 class RadioService : Service() {
     companion object {
@@ -42,6 +46,12 @@ class RadioService : Service() {
         private const val NOTIFICATION = 1
         private const val IDLE_STOP_MS = 3 * 60_000L
         private const val SCAN_MS = 5 * 60_000L
+
+        /** What the server wants of the app (/desktop/app) is asked this often. */
+        private const val ASK_MS = 3000L
+
+        /** The wake lock of the tunnel is renewed this often (it is taken for 12 h). */
+        private const val RENEW_WAKE_MS = 3600_000L
 
         @Volatile
         var instance: RadioService? = null
@@ -81,13 +91,31 @@ class RadioService : Service() {
     private var album = ""
     private var art: Bitmap? = null
     private var wake: PowerManager.WakeLock? = null
+    private var wakeSince = 0L
     private var focus: AudioFocusRequest? = null
 
     /** Stopped for a call or another app's short sound: playing again after it. */
     private var resumeAfterFocus = false
     private var noisyRegistered = false
 
+    /** The tunnel is on (/desktop/app): the receiver serves others, the app closed too. */
+    @Volatile
+    var serving = false
+        private set
+
+    /** The settings take the position from the phone's GPS (/desktop/app). */
+    private var gpsWanted = false
+    private lateinit var location: PhoneLocation
+
+    /** The foreground service is of the location kind too (foreground). */
+    private var withLocation = false
+
+    @Volatile
+    private var alive = true
+    private var asking: Thread? = null
+
     /** The server answers; [status]: why it does not. */
+    @Volatile
     var ready = false
         private set
     var status: String? = null
@@ -122,6 +150,8 @@ class RadioService : Service() {
         usb = UsbBridge(this).also { it.start() }
         server = ServerProcess(this, usb.name) { r, s -> main.post { onServer(r, s) } }
         server.start()
+        location = PhoneLocation(this)
+        asking = thread(name = "magicdab-app") { askServer() }
         idleCheck()
     }
 
@@ -135,15 +165,21 @@ class RadioService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Swiped away from the recent apps: the page and its sound are gone, the receiver goes too. */
+    /**
+     * Swiped away from the recent apps: the page and its sound are gone, the
+     * receiver goes too (it serves others through the tunnel: it runs on).
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        quit()
+        if (!serving) quit()
     }
 
     override fun onDestroy() {
         instance = null
         started = false
+        alive = false
+        asking?.interrupt()
         main.removeCallbacksAndMessages(null)
+        location.close()
         server.stop()
         usb.stop()
         releaseWake()
@@ -172,13 +208,12 @@ class RadioService : Service() {
                 // (a call: the radio waits)
                 MagicDab.pageAction("stop")
             }
-            acquireWake()
             registerNoisy()
         } else {
             if (!resumeAfterFocus) focus?.let { audio.abandonAudioFocusRequest(it) }
-            releaseWake()
             unregisterNoisy()
         }
+        updateWake()
         updateSession()
         refresh()
         idleCheck()
@@ -194,10 +229,10 @@ class RadioService : Service() {
         refresh()
     }
 
-    /** The receiver stops when no one listens and the app is out of sight. */
+    /** The receiver stops when no one listens, the app is out of sight and the tunnel is off. */
     fun idleCheck() {
         main.removeCallbacks(idleStop)
-        if (!playing && !MagicDab.visible) main.postDelayed(idleStop, IDLE_STOP_MS)
+        if (!playing && !MagicDab.visible && !serving) main.postDelayed(idleStop, IDLE_STOP_MS)
     }
 
     /**
@@ -218,13 +253,57 @@ class RadioService : Service() {
             main.postDelayed(idleStop, wait)
             return@Runnable
         }
-        if (!playing && !MagicDab.visible) {
+        if (!playing && !MagicDab.visible && !serving) {
             Log.i(MagicDab.TAG, "nobody listening: the receiver stops")
             quit(keepApp = true)
         }
     }
 
     fun serverTail(): String = server.tail()
+
+    // ---------------------------------------------------------------- what the server wants: the tunnel, the GPS
+
+    /** /desktop/app of the server while it answers (crates/server/src/main.rs). */
+    private fun askServer() {
+        while (alive) {
+            if (ready) {
+                MagicDab.local(this, "/desktop/app")?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { w ->
+                    main.post { if (alive) wants(w.optBoolean("serve"), w.optBoolean("gps")) }
+                }
+            }
+            try {
+                Thread.sleep(ASK_MS)
+            } catch (e: InterruptedException) {
+                return
+            }
+        }
+    }
+
+    private fun wants(serve: Boolean, gps: Boolean) {
+        if (serve != serving) {
+            serving = serve
+            Log.i(MagicDab.TAG, if (serve) "the tunnel is on: the receiver runs on for others" else "the tunnel is off")
+            refresh()
+            idleCheck()
+        }
+        // (also renewed: the tunnel runs for days)
+        updateWake()
+        if (gps != gpsWanted) {
+            gpsWanted = gps
+            locationChanged()
+        }
+    }
+
+    /** The GPS wanted or not, the permission given or not, the app back on screen. */
+    fun locationChanged() {
+        if (gpsWanted) {
+            if (!withLocation) foreground()
+            location.start()
+        } else {
+            location.stop()
+            if (withLocation) foreground()
+        }
+    }
 
     private fun onServer(ready: Boolean, status: String?) {
         this.ready = ready
@@ -235,16 +314,25 @@ class RadioService : Service() {
     // ---------------------------------------------------------------- notification
 
     private fun foreground() {
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(NOTIFICATION, notification())
-            }
-        } catch (e: Exception) {
-            // (Android 12+: not from the background; it runs in the foreground already then)
-            Log.w(MagicDab.TAG, "foreground: $e")
+        if (Build.VERSION.SDK_INT < 29) {
+            tryForeground { startForeground(NOTIFICATION, notification()) }
+            return
         }
+        val media = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        // the GPS with the app out of sight: a location service (Android 14+: only
+        // started with the app on screen; else the media kind alone)
+        withLocation = gpsWanted && PhoneLocation.allowed(this) &&
+            tryForeground { startForeground(NOTIFICATION, notification(), media or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) }
+        if (!withLocation) tryForeground { startForeground(NOTIFICATION, notification(), media) }
+    }
+
+    private fun tryForeground(start: () -> Unit): Boolean = try {
+        start()
+        true
+    } catch (e: Exception) {
+        // (Android 12+: not from the background; it runs in the foreground already then)
+        Log.w(MagicDab.TAG, "foreground: $e")
+        false
     }
 
     private fun refresh() {
@@ -257,7 +345,7 @@ class RadioService : Service() {
             .setSmallIcon(R.drawable.ic_stat_magicdab)
             .setContentTitle(title)
             // what plays, else the multiplex (the receiver's state only before a station)
-            .setContentText(text.ifEmpty { album.ifEmpty { getString(R.string.running) } })
+            .setContentText(text.ifEmpty { album.ifEmpty { getString(if (serving) R.string.serving else R.string.running) } })
             .setSubText(if (text.isEmpty()) null else album.ifEmpty { null })
             .setLargeIcon(art)
             .setContentIntent(openApp())
@@ -356,6 +444,11 @@ class RadioService : Service() {
         return audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
+    /** Playing or serving others: the processor stays on with the screen off. */
+    private fun updateWake() {
+        if (playing || serving) acquireWake() else releaseWake()
+    }
+
     /** The demodulator and the decoders need the processor with the screen off. */
     private fun acquireWake() {
         val w = wake ?: getSystemService(PowerManager::class.java)
@@ -364,7 +457,10 @@ class RadioService : Service() {
                 it.setReferenceCounted(false)
                 wake = it
             }
-        // (renewed with every start of playback)
+        // (renewed with every start of playback, and every hour while serving)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (w.isHeld && now - wakeSince < RENEW_WAKE_MS) return
+        wakeSince = now
         w.acquire(12 * 3600_000L)
     }
 

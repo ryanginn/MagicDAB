@@ -502,7 +502,7 @@ impl Radio {
                     r.altitude = Some(t.altitude);
                     r.height = Some(t.height);
                     r.power = Some(t.power_kw);
-                    if let Some(l) = &self.settings.location {
+                    if let Some(l) = &self.settings.public_location() {
                         let (d, a) = distance_azimuth(l.lat, l.lon, t.lat, t.lon);
                         r.distance = Some((d * 10.0).round() / 10.0);
                         r.azimuth = Some((a * 10.0).round() / 10.0);

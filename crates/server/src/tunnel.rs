@@ -3,7 +3,8 @@
 //!
 //! frpc is looked up in `MAGICDAB_FRPC`, next to the executable, in the data
 //! directory and in `PATH`; if it is missing, the official frp release for the
-//! platform is downloaded from GitHub (Linux, Windows, macOS).
+//! platform is downloaded from GitHub (Linux, Windows, macOS). The Android
+//! app brings its own (libfrpc.so, in `MAGICDAB_FRPC`).
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read};
@@ -12,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
 /// The frp release of the frpc this program downloads (and of the one in the
-/// Docker image, Dockerfile). frp keeps a client working with servers eight
+/// Docker image, Dockerfile, and in the Android app, build/android/build.sh). frp keeps a client working with servers eight
 /// minor releases older and newer, no further: a new one here from time to
 /// time, the server first when both move.
 const FRP_VERSION: &str = "0.72.0";
@@ -533,13 +534,14 @@ fn extract_zip(data: &[u8], name: &str) -> Option<Vec<u8>> {
 }
 
 /// frpc must not outlive the program: tied to it where the system allows
-/// (Linux: a signal when the program ends; Windows: a job that ends with the
-/// program), and the ones of an earlier run ended before a new one starts.
+/// (Linux, Android: a signal when the program ends; Windows: a job that ends
+/// with the program), and the ones of an earlier run ended before a new one
+/// starts.
 mod leftovers {
     use std::path::Path;
     use std::process::{Child, Command};
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn die_with_us(cmd: &mut Command) {
         use std::os::unix::process::CommandExt;
         let parent = unsafe { libc::getpid() };
@@ -555,7 +557,7 @@ mod leftovers {
             });
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     pub fn die_with_us(_cmd: &mut Command) {}
 
     #[cfg(windows)]
@@ -578,12 +580,12 @@ mod leftovers {
     }
 
     /// The file name of this program (a parent with it is a running MagicDAB).
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn program_name() -> Option<String> {
         std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned()))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(super) fn orphans(_frpc: &Path, conf: &Path, _data_dir: &Path) -> Vec<u32> {
         use std::os::unix::ffi::OsStrExt;
         let (Some(ours), Ok(conf)) = (program_name(), std::fs::canonicalize(conf)) else { return Vec::new() };
@@ -592,8 +594,10 @@ mod leftovers {
         let uses_conf = |pid: u32| -> bool {
             let Ok(cmd) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
             let args: Vec<&[u8]> = cmd.split(|&b| b == 0).collect();
-            let frpc =
-                args.first().is_some_and(|a| name_of(Path::new(std::ffi::OsStr::from_bytes(a))).is_some_and(|n| n.starts_with("frpc")));
+            // (the Android app's is libfrpc.so)
+            let frpc = args.first().is_some_and(|a| {
+                name_of(Path::new(std::ffi::OsStr::from_bytes(a))).is_some_and(|n| n.starts_with("frpc") || n == "libfrpc.so")
+            });
             let Some(c) = args.iter().position(|a| *a == b"-c").and_then(|i| args.get(i + 1)) else { return false };
             let c = Path::new(std::ffi::OsStr::from_bytes(c));
             let c = if c.is_absolute() {
@@ -655,7 +659,7 @@ mod leftovers {
             .collect()
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
     fn orphans(_frpc: &Path, _conf: &Path, _data_dir: &Path) -> Vec<u32> {
         Vec::new()
     }

@@ -63,7 +63,7 @@ impl Radio {
                 self.frequency,
                 self.settings.location.as_ref().map(|l| (l.lat, l.lon)),
             )?;
-            let (dist, azi) = match &self.settings.location {
+            let (dist, azi) = match &self.settings.public_location() {
                 Some(l) => {
                     let (d, a) = distance_azimuth(l.lat, l.lon, t.lat, t.lon);
                     (Some(d), Some(a))
@@ -87,8 +87,8 @@ impl Radio {
             chat_enabled: self.settings.chat_enabled,
             station_name: self.settings.station_name.clone(),
             description: self.settings.description.clone(),
-            lat: self.settings.location.as_ref().map(|l| l.lat),
-            lon: self.settings.location.as_ref().map(|l| l.lon),
+            lat: self.settings.public_location().map(|l| l.lat),
+            lon: self.settings.public_location().map(|l| l.lon),
             channel: self.channel.clone(),
             frequency_khz: self.frequency,
             ensemble: ens.label.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
@@ -220,7 +220,8 @@ impl Radio {
             "mappedChannels": self.mapped_channels(),
             "recordedChannels": self.recorded_channels(),
             "noTuner": matches!(self.settings.device, DeviceConfig::None),
-            "location": self.settings.location,
+            // (the dead zone: others see none, or a made-up one; radio/gps.rs)
+            "location": if self.hub.is_admin(client) { self.settings.location.clone() } else { self.settings.public_location() },
             "channels": magicdab_dab::consts::channels(self.settings.cable_channels)
                 .iter()
                 .map(|(n, f)| json!({"name": n, "frequency": f}))
@@ -281,6 +282,10 @@ impl Radio {
             "soapyDevices": magicdab_sdr::list_soapy().into_iter().map(|(args, label)| json!({"args": args, "label": label})).collect::<Vec<_>>(),
             // (false: the interface shows no FM settings, Android)
             "fmAvailable": crate::fmradio::AVAILABLE,
+            // the GPS (gps.rs): its state and the last fix
+            "gpsStatus": self.gps.status.lock().json(),
+            // (the Android app: the phone's GPS; a serial GPS and gpsd elsewhere)
+            "gpsPhone": cfg!(target_os = "android"),
             "fmPorts": magicdab_fm::tuner::list_ports(),
             "fmAudioDevices": magicdab_fm::capture::list_devices(),
             "clients": self.hub.list(),
@@ -305,7 +310,7 @@ impl Radio {
         self.hub.send(client, ens);
         self.hub.send(client, text(&self.signal_json()));
         self.hub.send(client, text(&self.time_json()));
-        self.hub.send(client, text(&self.tii));
+        self.hub.send(client, text(self.tii_for(client)));
         self.hub.send(client, text(&self.spi.list_json(&self.logo_sids())));
         self.hub.send(client, text(&self.spi.epg_index_json()));
         if !self.dx_results.is_empty() {

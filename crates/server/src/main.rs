@@ -22,6 +22,7 @@ mod firewall;
 mod fmradio;
 mod gainseek;
 mod gallery;
+mod gps;
 mod hub;
 mod icy;
 mod linker;
@@ -429,6 +430,9 @@ async fn main() {
         .route("/ping", get(|| async { "pong" }))
         .route("/robots.txt", get(robots_handler))
         .route("/desktop/show", get(desktop_show_handler))
+        // the Android app: the phone's GPS fixes, and what keeps it running (gps.rs)
+        .route("/desktop/location", post(desktop_location_handler))
+        .route("/desktop/app", get(desktop_app_handler))
         .route("/server_time", get(server_time_handler))
         // the background picture of the interface (background.rs)
         .route("/background/upload", post(background_upload).layer(axum::extract::DefaultBodyLimit::max(background::MAX_BYTES)))
@@ -556,6 +560,39 @@ async fn desktop_show_handler(headers: axum::http::HeaderMap) -> axum::http::Sta
     #[cfg(all(windows, feature = "desktop"))]
     desktop::show();
     axum::http::StatusCode::OK
+}
+
+/// The Android app: a fix of the phone's GPS (when the settings take it from
+/// the phone), or why there is none (`problem`: "phone_permission",
+/// "phone_disabled", "" when it is over), with the token of the app.
+async fn desktop_location_handler(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::Json(v): axum::Json<serde_json::Value>,
+) -> axum::http::StatusCode {
+    let token = headers.get("x-magicdab-instance").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !desktop::is_token(token) {
+        return axum::http::StatusCode::FORBIDDEN;
+    }
+    if let Some(p) = v["problem"].as_str() {
+        let _ = state.radio.send(radio::Command::GpsProblem(p.chars().take(64).collect()));
+        return axum::http::StatusCode::NO_CONTENT;
+    }
+    let (Some(lat), Some(lon)) = (v["lat"].as_f64(), v["lon"].as_f64()) else { return axum::http::StatusCode::BAD_REQUEST };
+    let accuracy = v["accuracy"].as_f64().map(|a| a as f32);
+    let _ = state.radio.send(radio::Command::Gps(gps::Fix { lat, lon, accuracy, source: gps::GpsSource::Phone }));
+    axum::http::StatusCode::NO_CONTENT
+}
+
+/// The Android app: whether the receiver serves others (the tunnel: it keeps
+/// running with the app closed) and whether it wants the phone's GPS.
+async fn desktop_app_handler(headers: axum::http::HeaderMap) -> axum::response::Response {
+    let token = headers.get("x-magicdab-instance").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !desktop::is_token(token) {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
+    let (gps, serve) = gps::app_wants();
+    axum::Json(serde_json::json!({ "gps": gps, "serve": serve })).into_response()
 }
 
 /// Windows application: where the running MagicDAB leaves its port and

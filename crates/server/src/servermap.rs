@@ -142,7 +142,7 @@ impl Target {
         // (the token goes only over https, or to this computer for tests)
         let problem = if !crate::update::secure(&map) {
             Some("bad_map_url")
-        } else if s.location.is_none() {
+        } else if s.public_location().is_none() {
             Some("no_location")
         } else {
             match &url {
@@ -294,7 +294,8 @@ impl Snapshot {
             description: s.description.clone(),
             contact: s.server_map.contact.clone(),
             contact_public: s.server_map.contact_public,
-            location: s.location.as_ref().map(|l| (l.lat, l.lon)),
+            // (the dead zone: none, or a made-up one; gps.rs)
+            location: s.public_location().map(|l| (l.lat, l.lon)),
             tuner: match s.device {
                 DeviceConfig::RtlSdr { .. } => "rtlsdr",
                 DeviceConfig::RtlTcp { .. } => "rtltcp",

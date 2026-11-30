@@ -136,8 +136,8 @@ impl Radio {
                     return;
                 }
                 self.tii_codes = codes;
-                self.tii = self.tii_json();
-                self.hub.broadcast_main(text(&self.tii));
+                self.refresh_tii();
+                self.broadcast_tii();
                 if self.dxrec_recording() {
                     let rec = self.tii_for_dxrec(&pairs);
                     self.dxrec_side(crate::dxrec::SideKind::Tii, rec);

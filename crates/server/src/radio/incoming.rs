@@ -465,8 +465,8 @@ impl Radio {
                     self.txdb = db;
                     log::info!("transmitter database imported: {n} entries");
                     self.notice(client, "info", &format!("txdb_imported:{n}"));
-                    self.tii = self.tii_json();
-                    self.hub.broadcast_main(text(&self.tii));
+                    self.refresh_tii();
+                    self.broadcast_tii();
                     for id in self.hub.ids() {
                         let h = self.hello_json(id);
                         self.hub.send(id, text(&h));

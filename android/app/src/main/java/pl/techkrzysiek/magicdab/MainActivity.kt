@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_FILE = 2
         private const val REQUEST_NOTIFICATIONS = 3
+        private const val REQUEST_LOCATION = 4
 
         /** The cover stays this long at least: the hat drawn, the star out (loading_logo). */
         private const val INTRO_MS = 1300L
@@ -177,8 +178,8 @@ class MainActivity : Activity() {
             it.destroy()
         }
         web = null
-        // the page and its sound are gone, so is the receiver
-        if (isFinishing) RadioService.instance?.quit(keepApp = true)
+        // the page and its sound are gone, so is the receiver (unless it serves others: the tunnel)
+        if (isFinishing && RadioService.instance?.serving != true) RadioService.instance?.quit(keepApp = true)
         super.onDestroy()
     }
 
@@ -342,6 +343,8 @@ class MainActivity : Activity() {
                 "hide" -> moveTaskToBack(true)
                 "quit" -> RadioService.instance?.quit() ?: finishAndRemoveTask()
             }
+            // the phone's GPS chosen in the settings (web/src/views/GpsSettings.tsx)
+            "locationPermission" -> askForLocation()
             // a new version of the app (the server checked the signed manifest): Updater
             "installApk" -> Updater.install(this, m.optString("url"), m.optString("sha256"), m.optString("version"))
         }
@@ -527,6 +530,21 @@ class MainActivity : Activity() {
         if (!usbRegistered) return
         usbRegistered = false
         unregisterReceiver(usbReceiver)
+    }
+
+    /** The phone's GPS for the receiver's position: Android asks (precise or approximate). */
+    private fun askForLocation() {
+        if (PhoneLocation.allowed(this)) {
+            RadioService.instance?.locationChanged()
+            return
+        }
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // (refused: the settings say so, PhoneLocation)
+        if (requestCode == REQUEST_LOCATION) RadioService.instance?.locationChanged()
     }
 
     /** Once, when it first plays: the notification with the station (Android 13+). */

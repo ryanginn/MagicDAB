@@ -15,6 +15,9 @@ ffaa41d741a8a3bee244ac8e54a72ea05bf2879663c098c82fc5757853441575  https://github
 b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282  https://static.rust-lang.org/rustup/archive/1.29.3/aarch64-unknown-linux-gnu/rustup-init
 
+# frpc of the Android app (the tunnel; the other packages: tunnel.rs FRP_SHA256,
+# the Dockerfile; frp's own checksums file of the release)
+096ef4ab7c89ce8893713eaad644fa1b6462ac97d2ae97b5a47890e0780ba3d4  https://github.com/fatedier/frp/releases/download/v0.72.0/frp_0.72.0_android_arm64.tar.gz
 # Android: NDK and command line tools (the files Google's repository lists by
 # their SHA-1), Gradle (as its .sha256 file says)
 59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc  https://dl.google.com/android/repository/android-ndk-r27c-linux.zip

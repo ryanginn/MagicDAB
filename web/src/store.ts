@@ -39,6 +39,13 @@ export interface ChatState {
   unread: number
 }
 export type Theme = 'auto' | 'light' | 'dark'
+
+/** The GPS of the settings (crates/server/src/gps.rs Status::json). */
+export interface GpsStatus {
+  state: string
+  message: string
+  fix: { lat: number; lon: number; accuracy: number | null; age: number } | null
+}
 export type Lang = 'pl' | 'en' | 'de' | 'nl' | 'fr' | 'cs' | 'sk' | 'it' | 'es' | 'hr' | 'nb' | 'da' | 'sv' | 'bg'
 
 export interface SlideProgress {
@@ -281,6 +288,8 @@ export interface Store {
   loginOpen: boolean
   /** blocked: the path of frpc that Windows or an antivirus does not let run */
   tunnelStatus: { state: string; message: string; url: string | null; blocked?: string } | null
+  /** The GPS of the settings (Settings > Station), pushed when it changes. */
+  gpsStatus: GpsStatus | null
   serverMapStatus: ServerMapStatus | null
   loginError: boolean
   audioUnderruns: number
@@ -405,6 +414,7 @@ export const useStore = create<Store>((set, get) => ({
   uiUpdate: false,
   loginOpen: false,
   tunnelStatus: null,
+  gpsStatus: null,
   serverMapStatus: null,
   loginError: false,
   audioUnderruns: 0,

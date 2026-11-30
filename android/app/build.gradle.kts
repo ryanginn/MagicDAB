@@ -55,8 +55,9 @@ android {
             // the server is a program run from the native library folder: it has
             // to be unpacked there at installation, not mapped from the APK
             useLegacyPackaging = true
-            // (stripped by cargo already; no NDK needed here)
+            // (stripped by cargo and frp already; no NDK needed here)
             keepDebugSymbols += "**/libmagicdab.so"
+            keepDebugSymbols += "**/libfrpc.so"
         }
     }
 

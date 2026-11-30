@@ -184,6 +184,9 @@ function handleText(m: any) {
     case 'tunnelStatus':
       st.set({ tunnelStatus: m.status })
       break
+    case 'gpsStatus':
+      st.set({ gpsStatus: m.status })
+      break
     case 'serverMap':
       st.set({ serverMapStatus: m.status })
       break

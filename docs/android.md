@@ -5,10 +5,12 @@ no DAB/FM linking), an RTL-SDR stick on USB OTG, started like any app. It is
 the same receiver as on Linux and Windows - the Rust server and the React
 interface of this repository - wrapped in a small Kotlin app (`android/`).
 
-It is a receiver for the person holding the phone, not a server: the stick on
-its USB is the only input, the interface is only on the phone itself
-(127.0.0.1), and nothing is made public - no tunnel, no listing on the map of
-servers, no chat, no first-run wizard (`Settings::phone_only`).
+It is first a receiver for the person holding the phone: the stick on its USB
+is the only input, the interface is on the phone itself (127.0.0.1), no chat,
+no first-run wizard (`Settings::phone_only`). It can also serve others through
+the public tunnel (Settings > Tunnel, frpc comes with the app) and be listed
+on the map of servers, with its position from the phone's GPS and a dead zone
+around a place that others do not see (`docs/gps.md`).
 
 ## Architecture
 
@@ -17,11 +19,14 @@ servers, no chat, no first-run wizard (`Settings::phone_only`).
    │  the web interface (the sound is the server's, below)        │
    │  window.MagicDABAndroid: token, play state, station,         │
    │  tuner state, files                                          │
- RadioService (foreground service, media playback)                │
+ RadioService (foreground service, media playback [+ location])   │
    │  notification + MediaSession, audio focus, wake lock         │
+   │  PhoneLocation: GPS fixes ── POST /desktop/location ─────────┤
+   │  asks GET /desktop/app every 3 s (tunnel on? GPS wanted?) ───┤
    ├── starts, restarts, stops ──> libmagicdab.so: the server, ───┘
    │                                a process of its own, librtlsdr.so,
-   │                                the sound to AAudio (speaker.rs)
+   │                                the sound to AAudio (speaker.rs),
+   │                                libfrpc.so for the tunnel
    │                                         │ "open" (local socket)
    └── UsbBridge: UsbManager.openDevice ──────┘ the stick's fd (SCM_RIGHTS)
                     │
@@ -164,11 +169,12 @@ allowed, and the app hands the open device's file descriptor to the server.
 
 All `cfg!(target_os = "android")` (Linux and Windows unchanged):
 
-- the stick only, nothing public (`Settings::phone_only`, applied to the
-  settings as loaded and to every change of them): the input is the RTL-SDR
-  stick, the tunnel, the listing on the map, the chat, ETI/EDI channel maps,
-  listeners' own multiplexes, FM and linking stay off, no first-run wizard;
-  the interface hides their settings, the logout and the keyboard shortcuts;
+- the stick only (`Settings::phone_only`, applied to the settings as loaded
+  and to every change of them): the input is the RTL-SDR stick, the chat,
+  ETI/EDI channel maps, listeners' own multiplexes, FM and linking stay off,
+  no first-run wizard, the GPS is the phone's (no serial port or gpsd); the
+  interface hides their settings, the logout and the keyboard shortcuts;
+- the tunnel runs frpc from the app (`MAGICDAB_FRPC`, see "Tunnel and GPS");
 - a phone with a battery (`Settings::android`): no idle scans, no background
   DLS/slides of every station (the data services, SPI and EPG, are decoded as
   on a server: measured, about 4 % of a core and no difference in current);
@@ -180,6 +186,34 @@ All `cfg!(target_os = "android")` (Linux and Windows unchanged):
 - updates: the platform is `android-arm64`; the server checks the manifest
   as everywhere (at each start of the app, then every 12 h) but never
   installs: the page hands the APK to the app (see "Updates").
+
+### Tunnel and GPS
+
+- **frpc** is frp's own Android build (`frp_<version>_android_arm64.tar.gz`,
+  checksum in `build/sources.sha256`, the release of `FRP_VERSION` in
+  `crates/server/src/tunnel.rs`), shipped as `lib/arm64-v8a/libfrpc.so` like
+  the server: the native library folder is the one place an app may run
+  programs from. `ServerProcess` gives its path in `MAGICDAB_FRPC`; the server
+  never downloads frpc on Android. frp has no build for other ABIs: there the
+  tunnel says that frpc is missing.
+- **Running for others**: the service asks the server `GET /desktop/app` every
+  3 s (with the app's token). `serve` (the tunnel is on) keeps the receiver
+  running with the app out of sight and after it is swiped away from the
+  recent apps, holds the wake lock (renewed every hour) and says so in the
+  notification. Quit in the notification or in the back button's question
+  still ends everything, the tunnel too.
+- **The phone's GPS** (Settings > Station > GPS: the phone): choosing it asks
+  Android for the location (precise, or approximate: then the network's
+  position). `gps` from `/desktop/app` starts `LocationManager` updates every
+  2 s; each fix goes to `POST /desktop/location` (`{lat, lon, accuracy}`), a
+  problem as `{problem: "phone_permission" | "phone_disabled" | ""}`. With the
+  GPS wanted the service is a foreground service of the location kind too
+  (`FOREGROUND_SERVICE_LOCATION`): fixes keep coming with the screen off.
+  Android 14 lets that kind start only with the app on screen; the service
+  tries again whenever the app comes back. No background location permission
+  is asked for.
+- The server moves the receiver's location when a fix is 25 m away from it,
+  and tells the listeners and the map at most every 15 s (`radio/gps.rs`).
 
 ### Battery
 

@@ -167,6 +167,10 @@ pub struct Settings {
     /// receiver and of every multiplex mapped to a stream decoded and
     /// measured (loudness, silence, errors) for /api/v1/monitor.
     pub monitor_all: bool,
+    /// Where the receiver's position comes from (gps.rs): its fixes set `location`.
+    pub gps: crate::gps::GpsConfig,
+    /// Around a place, others see no position or a made-up one (gps.rs).
+    pub dead_zone: crate::gps::DeadZone,
     /// The REST API's reading (state, stations, monitoring) without a token
     /// (api.rs); tuning and the sources still need one.
     pub api_public_read: bool,
@@ -397,6 +401,8 @@ impl Default for Settings {
             background_pad_checked: false,
             monitor_all: false,
             api_public_read: false,
+            gps: Default::default(),
+            dead_zone: Default::default(),
             filter_narrow_default: true,
             discord_webhooks: Vec::new(),
             discord_webhook: String::new(),
@@ -458,16 +464,26 @@ impl Settings {
         if !matches!(self.device, DeviceConfig::RtlSdr { .. }) {
             self.device = DeviceConfig::default();
         }
-        self.tunnel.enabled = false;
-        self.server_map.enabled = false;
+        // (the tunnel and the server map stay: a receiver on the road, its
+        // position from the phone's GPS; frpc comes with the app)
         self.chat_enabled = false;
         self.channel_maps.clear();
+        // (no serial port or gpsd on a phone)
+        if matches!(self.gps.source, crate::gps::GpsSource::Serial | crate::gps::GpsSource::Gpsd) {
+            self.gps.source = crate::gps::GpsSource::Phone;
+        }
         self.listener_multiplex = false;
         self.fm.enabled = false;
         self.linking.enabled = false;
         self.update_auto = false;
         self.setup_pending = false;
         serde_json::to_value(&*self).ok() != before
+    }
+
+    /// The position others may see (listeners, the server map, reports):
+    /// none or a made-up one inside the dead zone (gps.rs).
+    pub fn public_location(&self) -> Option<Location> {
+        self.dead_zone.public(self.location.as_ref())
     }
 
     /// Inside another program (embed.rs, `MAGICDAB_EMBEDDED`): that program
@@ -944,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_has_its_stick_and_nothing_public() {
+    fn a_phone_has_its_stick_its_tunnel_and_its_gps() {
         let mut s = Settings {
             device: DeviceConfig::RtlTcp { host: "127.0.0.1".into(), port: 1234 },
             chat_enabled: true,
@@ -953,10 +969,14 @@ mod tests {
         };
         s.tunnel.enabled = true;
         s.server_map.enabled = true;
+        s.gps.source = crate::gps::GpsSource::Gpsd;
         assert!(!s.clone().phone_only(false));
         assert!(s.phone_only(true));
         assert!(matches!(s.device, DeviceConfig::RtlSdr { .. }));
-        assert!(!s.tunnel.enabled && !s.server_map.enabled && !s.chat_enabled && !s.setup_pending);
+        assert!(!s.chat_enabled && !s.setup_pending);
+        // (a receiver on the road: the tunnel, the map, the phone's GPS)
+        assert!(s.tunnel.enabled && s.server_map.enabled);
+        assert_eq!(s.gps.source, crate::gps::GpsSource::Phone);
         // (once is enough)
         assert!(!s.phone_only(true));
     }

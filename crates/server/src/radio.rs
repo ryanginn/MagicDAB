@@ -42,6 +42,7 @@ mod clips;
 mod device;
 mod dxrec;
 mod gate;
+mod gps;
 mod incoming;
 mod login;
 mod newmux;
@@ -108,6 +109,10 @@ pub enum Command {
     Password(login::Checked),
     /// A request of the REST API (api.rs) and where its answer goes.
     Api(ApiRequest, tokio::sync::oneshot::Sender<ApiReply>),
+    /// A position from the GPS (gps.rs; the phone's through /desktop/location).
+    Gps(crate::gps::Fix),
+    /// The phone's GPS gives none (the Android app): why, "" when it is over.
+    GpsProblem(String),
     Shutdown,
 }
 
@@ -353,6 +358,18 @@ pub struct Radio {
     fm: Option<FmRadio>,
     /// For threads started later (the FM tuner switched on, updates).
     commands_tx: Option<Sender<Command>>,
+    /// The GPS (gps.rs, radio/gps.rs): its reading, when the location last
+    /// went out to the listeners and the map, whether a newer one waits, when
+    /// it was last saved.
+    gps: crate::gps::GpsInput,
+    gps_applied: Instant,
+    gps_pending: bool,
+    gps_saved: Instant,
+    /// The GPS state the admins saw last (radio/gps.rs gps_tick).
+    gps_status_sent: String,
+    /// The TII view with the real distances, for the admins, while the dead
+    /// zone gives the others another position (radio/gps.rs).
+    tii_admin: Option<Value>,
     /// Updates: the last check, its result, an installation in progress.
     update_checked: Option<Instant>,
     update_available: Option<crate::update::Available>,
@@ -636,6 +653,12 @@ impl Radio {
             radiovis: None,
             fm: None,
             commands_tx: None,
+            gps: crate::gps::GpsInput::new(),
+            gps_applied: Instant::now(),
+            gps_pending: false,
+            gps_saved: Instant::now(),
+            gps_status_sent: String::new(),
+            tii_admin: None,
             update_checked: None,
             update_available: None,
             update_error: None,
@@ -862,6 +885,8 @@ impl Radio {
             Command::Api(req, reply) => {
                 let _ = reply.send(self.on_api(req));
             }
+            Command::Gps(fix) => self.on_gps(fix),
+            Command::GpsProblem(p) => self.on_gps_problem(p),
             Command::Firewall { client, result } => {
                 let message = match &result {
                     Ok(()) => "firewall_allowed",
@@ -1281,6 +1306,7 @@ impl Radio {
         self.spi.save_if_due();
         self.check_services();
         self.side_tick();
+        self.gps_tick();
         self.monitor_tick();
         self.monitor_push();
         self.playback_tick();
@@ -1570,6 +1596,8 @@ pub fn spawn(mut radio: Radio) -> (Sender<Command>, std::thread::JoinHandle<()>)
         radio.fm = Some(FmRadio::start(radio.settings.fm.port.clone(), radio.settings.fm.audio.clone(), tx.clone()));
     }
     radio.commands_tx = Some(tx.clone());
+    radio.gps.apply(&radio.settings.gps, &tx);
+    radio.tell_app();
     let h = std::thread::Builder::new().name("radio".into()).spawn(move || radio.run(rx)).expect("radio thread");
     (tx, h)
 }
