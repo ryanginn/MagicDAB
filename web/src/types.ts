@@ -871,3 +871,65 @@ export interface ApiToken {
   lastUsed: number | null
   lastAddress: string | null
 }
+
+/** Loudness of a station whose sound is decoded (crates/server/src/monitor.rs): LUFS, dBFS, seconds. */
+export interface MonitorAudio {
+  momentary: number | null
+  shortTerm: number | null
+  mean60: number | null
+  max60: number | null
+  peak60: number | null
+  silentSeconds: number
+  seconds: number
+  /** the first message: the short-term loudness of every second of the last minute */
+  history?: (number | null)[]
+}
+
+export interface MonitorErrors {
+  seconds: number
+  auErrorPercent: number | null
+  auErrors: number
+  frameErrors: number
+  rsUncorrectable: number
+}
+
+export interface MonitorService {
+  sid: string
+  label: string | null
+  bitrate: number | null
+  codec: string | null
+  isAudio: boolean
+  dls: string | null
+  audio: MonitorAudio | null
+  errors: MonitorErrors | null
+}
+
+export interface MonitorMux {
+  channel: string
+  receiver: 'main' | 'side'
+  source: string
+  connected: boolean
+  ensemble: { eid: string; label: string | null } | null
+  signal: { synced?: boolean; snr?: number; fibErrorRate?: number }
+  /** the reception of the last minute */
+  quality: {
+    seconds: number
+    snrMin60: number | null
+    snrMean60: number | null
+    ficErrorPercent60: number | null
+    unsyncedSeconds60: number
+    auErrorPercent60?: number | null
+    /** the first message: [seconds ago, SNR, FIC errors %] of every second */
+    history?: [number, number | null, number][]
+  } | null
+  services: MonitorService[]
+}
+
+/** The Monitoring view and /api/v1/monitor. */
+export interface MonitorData {
+  time: number
+  monitorAll: boolean
+  scanning: boolean
+  multiplexes: MonitorMux[]
+}
+

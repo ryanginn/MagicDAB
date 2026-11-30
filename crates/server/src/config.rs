@@ -163,7 +163,11 @@ pub struct Settings {
     /// for it, it was turned off once; the admin may turn it on again.
     #[serde(default)]
     pub background_pad_checked: bool,
-    /// The REST API's reading (state, stations, signal) without a token
+    /// Monitoring (monitor.rs): the sound of every station of the main
+    /// receiver and of every multiplex mapped to a stream decoded and
+    /// measured (loudness, silence, errors) for /api/v1/monitor.
+    pub monitor_all: bool,
+    /// The REST API's reading (state, stations, monitoring) without a token
     /// (api.rs); tuning and the sources still need one.
     pub api_public_read: bool,
     /// Set since the tuner's filter is 1.6 MHz by default (0.3.52): an older
@@ -391,6 +395,7 @@ impl Default for Settings {
             radio_vis: true,
             background_pad: true,
             background_pad_checked: false,
+            monitor_all: false,
             api_public_read: false,
             filter_narrow_default: true,
             discord_webhooks: Vec::new(),

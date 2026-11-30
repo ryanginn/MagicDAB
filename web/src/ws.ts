@@ -1,6 +1,6 @@
 // WebSocket connection to the MagicDAB server.
 import { useStore, save, sessionGet, sessionSet } from './store'
-import type { JmlObject, LogoVariant, Stats, StatsPoint, TrafficEvent } from './types'
+import type { JmlObject, LogoVariant, MonitorData, Stats, StatsPoint, TrafficEvent } from './types'
 import { desktopToken } from './desktop'
 import { dlsKey } from './util'
 import { restartChat } from './chat'
@@ -119,6 +119,40 @@ function handleText(m: any) {
     case 'listenerList':
       st.set({ listenerList: { clients: m.clients ?? [], self: m.self } })
       break
+    case 'monitor': {
+      // (the history: 10 minutes of short-term loudness per station; the first message brings the minute before)
+      const data = m as MonitorData
+      const now = Date.now() / 1000
+      const hist: Record<string, [number, number | null][]> = { ...st.monitorHistory }
+      const sig: Record<string, [number, number | null, number | null, number | null][]> = { ...st.monitorSignal }
+      for (const mux of data.multiplexes ?? []) {
+        const q = mux.quality
+        let h = sig[mux.channel] ?? []
+        if (q?.history?.length) {
+          const seed = q.history.map(([ago, snr, fic]) => [now - ago, snr, fic, null] as [number, number | null, number | null, number | null])
+          h = [...h.filter((p) => p[0] < seed[0][0]), ...seed]
+        } else {
+          const fic = mux.signal?.fibErrorRate
+          h = [...h, [now, mux.signal?.synced && (mux.source === 'tuner' || mux.source === 'file') ? mux.signal?.snr ?? null : null, fic == null ? null : fic * 100, q?.auErrorPercent60 ?? null]]
+        }
+        sig[mux.channel] = h.filter((p) => p[0] > now - 600)
+        for (const s of mux.services ?? []) {
+          if (!s.audio) continue
+          const key = `${mux.channel}/${s.sid}`
+          let h = hist[key] ?? []
+          if (s.audio.history?.length) {
+            const n = s.audio.history.length
+            const seed = s.audio.history.map((v, i) => [now - (n - 1 - i), v] as [number, number | null])
+            h = [...h.filter((p) => p[0] < seed[0][0]), ...seed]
+          } else {
+            h = [...h, [now, s.audio.shortTerm]]
+          }
+          hist[key] = h.filter((p) => p[0] > now - 600)
+        }
+      }
+      st.set({ monitor: data, monitorHistory: hist, monitorSignal: sig })
+      break
+    }
     case 'apiTokens':
       st.set({ apiTokens: m.tokens ?? [], apiCreated: m.created ?? null })
       break
@@ -681,7 +715,7 @@ setInterval(() => {
 
 // current subscriptions derived from the visible view
 // (the program's sound output: its buffer and loudness while the page is seen)
-let subs = { spectrum: false, tiiPairs: false, log: false, linking: false, serverStats: false, speaker: !document.hidden, journaline: false, traffic: false }
+let subs = { spectrum: false, tiiPairs: false, log: false, linking: false, serverStats: false, speaker: !document.hidden, journaline: false, traffic: false, monitor: false }
 document.addEventListener('visibilitychange', () => {
   if (subs.speaker === document.hidden) setSubscriptions({ speaker: !document.hidden })
 })

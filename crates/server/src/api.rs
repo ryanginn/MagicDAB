@@ -452,6 +452,133 @@ read_endpoint!(tii, ApiRequest::Tii, "tii");
 struct FlagQuery {
     #[serde(default)]
     all: Option<String>,
+    #[serde(default)]
+    history: Option<String>,
+}
+
+async fn monitor(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, Query(q): Query<FlagQuery>) -> Response {
+    let history = yes(q.history.as_deref());
+    call(&st, &headers, &ci, Scope::Read, |_| ApiRequest::Monitor { history }, Some(format!("monitor {history}"))).await
+}
+
+/// The monitoring data (monitor.rs) as Prometheus text: one line per
+/// multiplex or station and value, nothing for what is not known.
+async fn metrics(State(st): State<ApiState>, ci: Ci, headers: HeaderMap) -> Response {
+    if let Err(d) = admit(&headers, &ci, Scope::Read) {
+        return d.into_response();
+    }
+    match fetch(&st, ApiRequest::Monitor { history: false }, Some("monitor false".into())).await {
+        Ok(ApiReply::Json(200, v)) => {
+            ([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], prometheus(&v)).into_response()
+        }
+        Ok(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "no monitoring data"),
+        Err(d) => d.into_response(),
+    }
+}
+
+fn label_value(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+fn prometheus(v: &Value) -> String {
+    use std::fmt::Write;
+    // (name, help, kind) and the lines of each, in this order
+    let mut families: Vec<(&str, &str, &str, Vec<String>)> = Vec::new();
+    let mut add = |name: &'static str, help: &'static str, kind: &'static str, labels: &str, value: Option<f64>| {
+        let Some(value) = value.filter(|x| x.is_finite()) else { return };
+        let line = if labels.is_empty() { format!("{name} {value}") } else { format!("{name}{{{labels}}} {value}") };
+        match families.iter_mut().find(|f| f.0 == name) {
+            Some(f) => f.3.push(line),
+            None => families.push((name, help, kind, vec![line])),
+        }
+    };
+    add("magicdab_up", "1 while MagicDAB answers", "gauge", "", Some(1.0));
+    add(
+        "magicdab_monitor_all",
+        "1 when every station is decoded (Settings > Receiver > Monitoring)",
+        "gauge",
+        "",
+        Some(if v["monitorAll"].as_bool() == Some(true) { 1.0 } else { 0.0 }),
+    );
+    for m in v["multiplexes"].as_array().into_iter().flatten() {
+        let ch = m["channel"].as_str().unwrap_or("");
+        let ens = m["ensemble"]["label"].as_str().unwrap_or("");
+        let mux = format!(
+            "channel=\"{}\",receiver=\"{}\",source=\"{}\",ensemble=\"{}\"",
+            label_value(ch),
+            m["receiver"].as_str().unwrap_or(""),
+            m["source"].as_str().unwrap_or(""),
+            label_value(ens.trim())
+        );
+        let b = |x: &Value| x.as_bool().map(|b| if b { 1.0 } else { 0.0 });
+        add("magicdab_connected", "1 while the input of the multiplex delivers (tuner, stream)", "gauge", &mux, b(&m["connected"]));
+        add("magicdab_synced", "1 while the receiver is synchronised to the multiplex", "gauge", &mux, b(&m["signal"]["synced"]));
+        add(
+            "magicdab_snr_db",
+            "Signal to noise ratio (dB, tuners and recordings)",
+            "gauge",
+            &mux,
+            m["signal"]["snr"].as_f64().filter(|_| m["source"] == "tuner" || m["source"] == "file"),
+        );
+        add("magicdab_fic_error_ratio", "Share of FIC blocks with errors", "gauge", &mux, m["signal"]["fibErrorRate"].as_f64());
+        add("magicdab_services", "Stations of the multiplex", "gauge", &mux, m["services"].as_array().map(|l| l.len() as f64));
+        let q = &m["quality"];
+        add("magicdab_snr_min60_db", "Lowest SNR of the last minute (dB)", "gauge", &mux, q["snrMin60"].as_f64());
+        add("magicdab_snr_mean60_db", "Mean SNR of the last minute (dB)", "gauge", &mux, q["snrMean60"].as_f64());
+        add(
+            "magicdab_fic_error_percent60",
+            "FIC blocks with errors in the last minute (%)",
+            "gauge",
+            &mux,
+            q["ficErrorPercent60"].as_f64(),
+        );
+        add("magicdab_unsynced_seconds60", "Seconds without sync in the last minute", "gauge", &mux, q["unsyncedSeconds60"].as_f64());
+        add(
+            "magicdab_mux_au_error_percent60",
+            "Audio units lost in the last minute, all stations of the multiplex (%)",
+            "gauge",
+            &mux,
+            q["auErrorPercent60"].as_f64(),
+        );
+        for s in m["services"].as_array().into_iter().flatten() {
+            let sv = format!(
+                "{mux},sid=\"{}\",service=\"{}\"",
+                s["sid"].as_str().unwrap_or(""),
+                label_value(s["label"].as_str().unwrap_or("").trim())
+            );
+            let a = &s["audio"];
+            add("magicdab_loudness_momentary_lufs", "Momentary loudness (400 ms, BS.1770, LUFS)", "gauge", &sv, a["momentary"].as_f64());
+            add("magicdab_loudness_short_term_lufs", "Short-term loudness (3 s, LUFS)", "gauge", &sv, a["shortTerm"].as_f64());
+            add("magicdab_loudness_mean60_lufs", "Mean loudness of the last minute (LUFS, ungated)", "gauge", &sv, a["mean60"].as_f64());
+            add("magicdab_loudness_max60_lufs", "Highest momentary loudness of the last minute (LUFS)", "gauge", &sv, a["max60"].as_f64());
+            add("magicdab_peak60_dbfs", "Sample peak of the last minute (dBFS)", "gauge", &sv, a["peak60"].as_f64());
+            add(
+                "magicdab_silent_seconds",
+                "How long the station has been silent (momentary under -55 LUFS)",
+                "gauge",
+                &sv,
+                a["silentSeconds"].as_f64(),
+            );
+            let e = &s["errors"];
+            add("magicdab_au_error_percent", "Audio units lost in the last minute (%)", "gauge", &sv, e["auErrorPercent"].as_f64());
+            add("magicdab_au_errors_total", "Audio units lost since decoding began", "counter", &sv, e["totals"]["auErrors"].as_f64());
+            add(
+                "magicdab_rs_uncorrectable_total",
+                "Reed-Solomon words that could not be corrected since decoding began",
+                "counter",
+                &sv,
+                e["totals"]["rsUncorrectable"].as_f64(),
+            );
+        }
+    }
+    let mut out = String::new();
+    for (name, help, kind, lines) in families {
+        let _ = writeln!(out, "# HELP {name} {help}\n# TYPE {name} {kind}");
+        for l in lines {
+            let _ = writeln!(out, "{l}");
+        }
+    }
+    out
 }
 
 async fn services(State(st): State<ApiState>, ci: Ci, headers: HeaderMap, Query(q): Query<FlagQuery>) -> Response {
@@ -584,6 +711,8 @@ pub fn router(radio: crossbeam_channel::Sender<Command>) -> Router {
         .route("/services/{sid}/logo", get(logo))
         .route("/signal", get(signal))
         .route("/tii", get(tii))
+        .route("/monitor", get(monitor))
+        .route("/metrics", get(metrics))
         .route("/tune", post(tune))
         .route("/scan", post(scan))
         .fallback(|| async { json_error(StatusCode::NOT_FOUND, "no such endpoint (see /api/v1/openapi.json)") })
@@ -631,6 +760,23 @@ mod tests {
     fn levels_are_ordered() {
         assert!(Scope::Admin > Scope::Tune && Scope::Tune > Scope::Read);
         assert_eq!(serde_json::to_value(Scope::Tune).unwrap(), json!("tune"));
+    }
+
+    #[test]
+    fn metrics_in_prometheus_text() {
+        let v = json!({"monitorAll": true, "multiplexes": [{
+            "channel": "5D", "receiver": "main", "source": "tuner", "connected": true,
+            "ensemble": {"label": "Test \"Mux\""},
+            "signal": {"synced": true, "snr": 12.5, "fibErrorRate": 0.0},
+            "services": [{"sid": "4C7E", "label": "Radio A ", "audio": {"momentary": -23.1, "silentSeconds": 0}, "errors": null}],
+        }]});
+        let t = prometheus(&v);
+        assert!(t.contains("magicdab_up 1\n"));
+        assert!(t.contains("# TYPE magicdab_snr_db gauge\nmagicdab_snr_db{channel=\"5D\",receiver=\"main\",source=\"tuner\",ensemble=\"Test \\\"Mux\\\"\"} 12.5\n"));
+        assert!(t.contains("sid=\"4C7E\",service=\"Radio A\"} -23.1\n"));
+        assert!(t.contains("magicdab_silent_seconds{"));
+        // (unknown values: no line)
+        assert!(!t.contains("magicdab_au_error_percent{"));
     }
 
     #[test]

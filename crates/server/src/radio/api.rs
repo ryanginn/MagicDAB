@@ -47,6 +47,11 @@ pub enum ApiRequest {
         who: String,
         admin: bool,
     },
+    /// Every multiplex decoded, its signal, and every station's loudness and
+    /// errors (monitor.rs); `history`: also the last minute's loudness.
+    Monitor {
+        history: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -164,6 +169,7 @@ impl Radio {
             ApiRequest::Signal => ok(untyped(self.signal_json())),
             ApiRequest::Tii => ok(untyped(self.tii_json())),
             ApiRequest::Tune { channel, sid, who, admin } => self.api_tune(channel, sid, &who, admin),
+            ApiRequest::Monitor { history } => ok(self.api_monitor(history)),
             ApiRequest::Scan { start, who, admin } => {
                 if !start {
                     if self.scan.is_some() {
@@ -208,6 +214,73 @@ impl Radio {
         };
         v["signal"] = untyped(self.signal_json());
         v
+    }
+
+    /// The main receiver's multiplex and those of the side receivers.
+    pub(super) fn api_monitor(&self, history: bool) -> Value {
+        let mut list = Vec::new();
+        if let Some(ch) = self.channel.as_deref().filter(|_| self.scan.is_none()) {
+            let mut v = mux_json(ch, &self.ensemble, &self.labels, &self.services, &self.monitor, history);
+            v["receiver"] = json!("main");
+            v["source"] = json!(match self.settings.channel_maps.iter().find(|m| m.channel.eq_ignore_ascii_case(ch)) {
+                Some(m) => source_kind(&m.url),
+                None => "tuner",
+            });
+            v["frequency"] = json!(self.frequency);
+            v["connected"] = json!(self
+                .eti_input
+                .as_ref()
+                .map(|e| e.connected.load(std::sync::atomic::Ordering::Relaxed))
+                .unwrap_or(self.device_running));
+            v["signal"] = untyped(self.signal_json());
+            list.push(v);
+        }
+        for e in self.slots.iter().filter(|e| e.kind != slots::Kind::Playback) {
+            list.push(e.slot.monitor_json(&e.channel, &self.monitor, history));
+        }
+        json!({
+            "time": chrono::Utc::now().timestamp(),
+            "monitorAll": self.settings.monitor_all,
+            "scanning": self.scan.is_some(),
+            "multiplexes": list,
+        })
+    }
+
+    /// The Monitoring view (subscribed clients): the data every 2 s, the
+    /// first time with the minute before.
+    pub(super) fn monitor_push(&mut self) {
+        if self.monitor_pushed.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.monitor_pushed = Instant::now();
+        let ids: Vec<u64> = self.hub.ids().into_iter().filter(|&id| self.hub.update(id, |c| c.subs.monitor).unwrap_or(false)).collect();
+        self.monitor_told.retain(|id| ids.contains(id));
+        if ids.is_empty() {
+            return;
+        }
+        let new: Vec<u64> = ids.iter().copied().filter(|id| !self.monitor_told.contains(id)).collect();
+        let mut m = self.api_monitor(!new.is_empty());
+        m["type"] = json!("monitor");
+        let with = text(&m);
+        let without = if new.is_empty() {
+            with.clone()
+        } else {
+            for mux in m["multiplexes"].as_array_mut().into_iter().flatten() {
+                if let Some(q) = mux["quality"].as_object_mut() {
+                    q.remove("history");
+                }
+                for s in mux["services"].as_array_mut().into_iter().flatten() {
+                    if let Some(a) = s["audio"].as_object_mut() {
+                        a.remove("history");
+                    }
+                }
+            }
+            text(&m)
+        };
+        for id in ids {
+            let first = self.monitor_told.insert(id);
+            self.hub.send(id, if first { with.clone() } else { without.clone() });
+        }
     }
 
     fn has_tuner(&self) -> bool {
@@ -285,6 +358,58 @@ impl Radio {
         self.broadcast_state();
         ok(json!({ "channel": self.channel, "mainService": self.main_service.map(|k| k.sid) }))
     }
+}
+
+/// A multiplex for monitoring: its ensemble and every station with its
+/// DLS, loudness and errors (monitor.rs).
+pub(super) fn mux_json(
+    channel: &str,
+    ens: &Ensemble,
+    labels: &LongLabels,
+    services: &HashMap<ServiceKey, ServiceState>,
+    monitor: &crate::monitor::Monitor,
+    history: bool,
+) -> Value {
+    let mut list: Vec<Value> = ens
+        .services
+        .values()
+        .map(|s| {
+            let v = view::service(ens, labels, s);
+            let key = ServiceKey { sid: s.sid, scids: 0 };
+            let (audio, errors) = monitor.station_json(channel, key, history);
+            json!({
+                "sid": v["sidHex"],
+                "label": v["label"],
+                "short": v["short"],
+                "pty": v["ptyName"],
+                "isAudio": v["isAudio"],
+                "bitrate": v["bitrate"],
+                "codec": v["codec"],
+                "dls": services.get(&key).and_then(|st| st.dls.as_ref()).map(|d| d.text.clone()),
+                "audio": audio,
+                "errors": errors,
+            })
+        })
+        .collect();
+    list.sort_by_key(|v| v["label"].as_str().unwrap_or("").to_lowercase());
+    // the reception: the signal's minute, and the audio errors of all its stations together
+    let mut quality = monitor.signal_json(channel, history);
+    let (errors, aus) = list
+        .iter()
+        .fold((0u64, 0u64), |(e, n), s| (e + s["errors"]["auErrors"].as_u64().unwrap_or(0), n + s["errors"]["aus"].as_u64().unwrap_or(0)));
+    if quality.is_object() {
+        quality["auErrorPercent60"] = json!((aus > 0).then(|| (errors as f64 * 1000.0 / aus as f64).round() / 10.0));
+    }
+    json!({
+        "channel": channel,
+        "quality": quality,
+        "ensemble": ens.eid.map(|eid| json!({
+            "eid": format!("{eid:04X}"),
+            "ecc": ens.ecc.map(|e| format!("{e:02X}")),
+            "label": ens.label.as_ref().map(|l| l.text.clone()),
+        })),
+        "services": list,
+    })
 }
 
 /// The kind of a channel's source: "edi", "eti" or "file".

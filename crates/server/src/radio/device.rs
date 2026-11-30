@@ -392,6 +392,15 @@ impl Radio {
                 keys.push(k);
             }
         }
+        // monitoring: the sound of every station (monitor.rs)
+        if self.settings.monitor_all && !single {
+            for s in self.ensemble.services.values().filter(|s| s.is_audio()) {
+                let k = ServiceKey { sid: s.sid, scids: 0 };
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
         if let Some(d) = self.dtr100.as_ref().filter(|_| single) {
             let first = if self.scan.is_some() { self.clips.keys().next().copied() } else { keys.first().copied() };
             d.set_stream(first.and_then(|k| self.dongle_stream(k)));

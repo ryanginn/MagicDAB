@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Headphones, Layers, CalendarClock, GalleryVerticalEnd, MapPinned, ScanSearch, AudioWaveform, SlidersHorizontal,
   Ellipsis, Volume2, VolumeX, ScrollText, Info as InfoIcon, LogIn, LogOut, Play, Square, Users, Radio, FileCode2, X, RadioReceiver, Link2,
-  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power, Antenna,
+  MessagesSquare, LockKeyhole, Activity, Keyboard, Gauge, History, Power, Antenna, AudioLines,
 } from 'lucide-react'
 import { useStore, type View } from './store'
 import { androidApp, desktop, desktopToken, installApk } from './desktop'
@@ -23,6 +23,7 @@ import ScannerView from './views/ScannerView'
 import SettingsView from './views/SettingsView'
 import { LogView, AboutView } from './views/MiscViews'
 import StatsView from './views/StatsView'
+import MonitorView from './views/MonitorView'
 import { LogoDialog } from './components/logo'
 import { LoginDialog } from './components/LoginDialog'
 import { RecordingLink } from './components/RecordingLink'
@@ -98,7 +99,7 @@ function NavRail() {
       <span className="label">{label}</span>
     </button>
   )
-  const moreViews: View[] = ['epg', 'spi', 'tii', 'scanner', 'signal', 'linking', 'settings', 'log', 'about', 'stats']
+  const moreViews: View[] = ['epg', 'spi', 'tii', 'scanner', 'signal', 'linking', 'settings', 'log', 'about', 'stats', 'monitor']
   return (
     <nav className="rail">
       <div className="brand" title="MagicDAB">
@@ -129,7 +130,7 @@ function NavRail() {
       {item('settings', <SlidersHorizontal />, t('nav_settings'), { desk: true })}
       <button
         ref={moreBtn}
-        className={'rail-item' + (moreViews.includes(view) ? ' active-mobile' : '') + (['log', 'about', 'stats'].includes(view) ? ' active' : '')}
+        className={'rail-item' + (moreViews.includes(view) ? ' active-mobile' : '') + (['log', 'about', 'stats', 'monitor'].includes(view) ? ' active' : '')}
         onClick={() => setMenu(!menu)}
         title={t('nav_others')}
       >
@@ -179,6 +180,9 @@ function NavRail() {
               <SlidersHorizontal /> {t('nav_settings')}
             </button>
           </div>
+          <button onClick={() => go('monitor')}>
+            <AudioLines /> {t('nav_monitor')}
+          </button>
           {admin && (
             <button onClick={() => go('stats')}>
               <Gauge /> {t('stats_title')}
@@ -665,6 +669,7 @@ export default function App() {
       log: view === 'log',
       linking: view === 'linking',
       serverStats: view === 'stats',
+      monitor: view === 'monitor',
     })
   }, [view])
 
@@ -725,6 +730,7 @@ export default function App() {
         {view === 'settings' && <SettingsView />}
         {view === 'log' && <LogView />}
         {view === 'stats' && <StatsView />}
+        {view === 'monitor' && <MonitorView />}
         {view === 'about' && <AboutView />}
         {view === 'epg' && <GuideView />}
         {view === 'catsls' && <SlidesView />}

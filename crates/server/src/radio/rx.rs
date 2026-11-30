@@ -58,6 +58,9 @@ impl Radio {
                     }
                 }
                 self.follower.on_signal(s.synced, s.snr);
+                if let Some(ch) = &self.channel {
+                    self.monitor.signal(ch, &s);
+                }
                 self.signal = s;
                 let v = self.signal_json();
                 self.dxrec_signal(&v);
@@ -207,6 +210,9 @@ impl Radio {
                 self.dxrec_spectrum(h, payload);
             }
             RxEvent::Audio { key, pcm } => {
+                if let Some(ch) = &self.channel {
+                    self.monitor.audio(ch, key, &pcm);
+                }
                 if self.clips.contains_key(&key) {
                     self.clips_feed(key, &pcm);
                 }
@@ -265,6 +271,9 @@ impl Radio {
                 self.publish_label(key, label);
             }
             RxEvent::Stats { key, stats, .. } => {
+                if let Some(ch) = &self.channel {
+                    self.monitor.stats(ch, key, &stats);
+                }
                 if self.follower.service() == Some(key) {
                     self.follower.on_stats(&stats, Instant::now());
                 }

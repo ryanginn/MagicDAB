@@ -210,7 +210,11 @@ impl Radio {
                 let speaker = msg["speaker"].as_bool();
                 let journaline = msg["journaline"].as_bool();
                 let traffic = msg["traffic"].as_bool();
+                let monitor = msg["monitor"].as_bool();
                 self.hub.update(client, |c| {
+                    if let Some(v) = monitor {
+                        c.subs.monitor = v;
+                    }
                     if let Some(v) = journaline {
                         c.subs.journaline = v;
                     }

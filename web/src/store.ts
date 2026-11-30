@@ -1,7 +1,7 @@
 import type { ApkProgressState } from './components/ApkProgress'
 import { useCallback } from 'react'
 import { create } from 'zustand'
-import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, ApiToken, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
+import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, ApiToken, MonitorData, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
 import { androidApp } from './desktop'
 
 export interface GallerySlide {
@@ -16,7 +16,7 @@ export interface GallerySlide {
   received: number
 }
 
-export type View = 'service' | 'stations' | 'linking' | 'info' | 'epg' | 'spi' | 'catsls' | 'tii' | 'scanner' | 'signal' | 'settings' | 'log' | 'about' | 'stats'
+export type View = 'service' | 'stations' | 'linking' | 'info' | 'epg' | 'spi' | 'catsls' | 'tii' | 'scanner' | 'signal' | 'settings' | 'log' | 'about' | 'stats' | 'monitor'
 
 /** A chat message as FM-DX-Webserver sends it (nickname HTML escaped). */
 export interface ChatMessage {
@@ -303,6 +303,11 @@ export interface Store {
   /** Settings > API: the tokens, and the secret of the one made just now (shown once) */
   apiTokens: ApiToken[] | null
   apiCreated: { id: string; secret: string } | null
+  /** the Monitoring view: the latest data, and the short-term loudness of each station ("channel/SId") over the last minutes */
+  monitor: MonitorData | null
+  monitorHistory: Record<string, [number, number | null][]>
+  /** the reception of each multiplex (channel): [time, SNR, FIC errors %, audio errors %] */
+  monitorSignal: Record<string, [number, number | null, number | null, number | null][]>
   /** the server closed the connection on purpose: no reconnecting by itself
    * (idle: no answer to "are you still listening?") */
   closedBy: 'kicked' | 'refused' | 'idle' | null
@@ -414,6 +419,9 @@ export const useStore = create<Store>((set, get) => ({
   listenerList: null,
   apiTokens: null,
   apiCreated: null,
+  monitor: null,
+  monitorHistory: {},
+  monitorSignal: {},
   closedBy: null,
   gate: { pending: null, error: false, locked: false },
   stillHere: null,

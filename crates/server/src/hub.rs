@@ -47,6 +47,8 @@ pub struct Subscriptions {
     pub journaline: bool,
     /// TPEG traffic messages of the multiplex (radio/rx.rs).
     pub traffic: bool,
+    /// Loudness and errors of the stations (monitor.rs, the Monitoring view).
+    pub monitor: bool,
 }
 
 pub struct Client {

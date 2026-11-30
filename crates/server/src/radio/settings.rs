@@ -263,6 +263,14 @@ impl Radio {
         if let Some(v) = s.get("apiPublicRead").and_then(|v| v.as_bool()) {
             self.settings.api_public_read = v;
         }
+        if let Some(v) = s.get("monitorAll").and_then(|v| v.as_bool()) {
+            if v != self.settings.monitor_all {
+                self.settings.monitor_all = v;
+                log::info!("monitoring of every station {}", if v { "on" } else { "off" });
+                self.monitor_checked = Instant::now() - Duration::from_secs(60);
+                self.update_decoding();
+            }
+        }
         if let Some(v) = s.get("channelMaps") {
             if let Ok(mut maps) = serde_json::from_value::<Vec<config::ChannelMap>>(v.clone()) {
                 for m in maps.iter_mut() {

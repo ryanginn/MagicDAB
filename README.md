@@ -160,8 +160,8 @@ OS bookworm: librtlsdr 0.6.0) sees a V4 but receives nothing.
 - Under a path of another web server (`https://example.org/dab/`), or
   inside another program that logs its users in itself:
   [docs/embedding.md](docs/embedding.md).
-- Scripts and other programs (a multiplexer, your own player): the REST
-  API with tokens from Settings > API,
+- Scripts and other programs (monitoring with SNMP or Prometheus, a
+  multiplexer): the REST API with tokens from Settings > API,
   [docs/api.md](docs/api.md).
 - The log: `sudo docker logs -f magicdab`. When the stick opens, the
   RTL-SDR library names it (for a V4: `RTL-SDR Blog V4 Detected`).

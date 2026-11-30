@@ -3,7 +3,7 @@
   "info": {
     "title": "MagicDAB API",
     "version": "0",
-    "description": "The receiver of this MagicDAB for scripts and other programs: its state, the multiplex and its stations (DLS, slides, logos, audio errors), the signal, TII, tuning and the sources of the channels.\n\nEvery call needs a token: the admin makes one in **Settings > API** and gives it a level, `read` < `tune` < `admin`. Send it as `Authorization: Bearer mdab_…` (the **Authorize** button here). With Settings > API > Read without a token on (not on a private server), the calls of level `read` need none. A `tune` token tunes only to the channels listeners may tune (Settings > Access).\n\nLimits: 10 calls a second for each token and each address (429), 4 calls waiting for the receiver at once (503: try again a moment later); answers of the whole multiplex are the same for a second. The objects are those the web interface gets; fields may be added in later versions, none taken away within v1.\n\nSound: `stream/<SId>.opus` beside this API (e.g. `/stream/4C7E.opus`) is an Ogg Opus stream for an `<audio>` element or a player, with the DLS as ICY title; it needs Settings > Receiver > Streams on.\n\nSIds are hexadecimal (`4C7E`, data services `E1C2D3F4`).",
+    "description": "The receiver of this MagicDAB for scripts and other programs: its state, the multiplex and its stations (DLS, slides, logos, audio errors), the signal, TII, tuning and the sources of the channels.\n\nEvery call needs a token: the admin makes one in **Settings > API** and gives it a level, `read` < `tune` < `admin`. Send it as `Authorization: Bearer mdab_…` (the **Authorize** button here). With Settings > API > Read without a token on (not on a private server), the calls of level `read` need none. A `tune` token tunes only to the channels listeners may tune (Settings > Access).\n\nLimits: 10 calls a second for each token and each address (429), 4 calls waiting for the receiver at once (503: try again a moment later); answers of the whole multiplex are the same for a second. The objects are those the web interface gets; fields may be added in later versions, none taken away within v1.\n\nSound: `stream/<SId>.opus` beside this API (e.g. `/stream/4C7E.opus`) is an Ogg Opus stream for an `<audio>` element or a player, with the DLS as ICY title; it needs Settings > Receiver > Streams on.\n\nMonitoring: `/monitor` (JSON) and `/metrics` (Prometheus) give the loudness, silence and errors of every station decoded; Settings > Receiver > Monitoring decodes them all.\n\nSIds are hexadecimal (`4C7E`, data services `E1C2D3F4`).",
     "license": {
       "name": "AGPL-3.0",
       "url": "https://www.gnu.org/licenses/agpl-3.0.html"
@@ -35,6 +35,10 @@
     {
       "name": "sources",
       "description": "Channels fed by EDI/ETI streams or IQ recordings instead of the tuner (admin)"
+    },
+    {
+      "name": "monitoring",
+      "description": "Loudness, silence, errors and signal of every multiplex decoded, for monitoring (an SNMP bridge, Prometheus)"
     }
   ],
   "paths": {
@@ -102,6 +106,65 @@
                   "type": "object",
                   "additionalProperties": true
                 }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        }
+      }
+    },
+    "/monitor": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Every multiplex decoded, with each station's loudness and errors",
+        "description": "The multiplex of the main receiver and those of the side receivers (listeners' own multiplexes; with Settings > Receiver > Monitoring every multiplex mapped to an EDI/ETI stream). Per multiplex: source, whether its input delivers, the signal. Per station: label, bitrate, DLS, and while its sound is decoded (listened to, streamed, or with Monitoring on: every station) the loudness after ITU-R BS.1770 in LUFS (momentary 400 ms, short-term 3 s, mean and highest of the last minute), the sample peak of the last minute in dBFS and how long it has been silent (momentary under -55 LUFS); the errors of the last minute and the decoder's totals. One call gives a script everything to poll. Level: read.",
+        "responses": {
+          "200": {
+            "description": "The multiplexes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoToken"
+          }
+        },
+        "parameters": [
+          {
+            "name": "history",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "also `audio.history`: the short-term loudness of every second of the last minute"
+          }
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The same as /monitor in Prometheus text format",
+        "description": "For Prometheus (bearer_token) or a script: magicdab_synced, magicdab_snr_db, magicdab_fic_error_ratio, magicdab_connected, magicdab_snr_min60_db, magicdab_snr_mean60_db, magicdab_fic_error_percent60, magicdab_unsynced_seconds60, magicdab_mux_au_error_percent60 per multiplex; magicdab_loudness_momentary_lufs, _short_term_lufs, _mean60_lufs, _max60_lufs, magicdab_peak60_dbfs, magicdab_silent_seconds, magicdab_au_error_percent, magicdab_au_errors_total, magicdab_rs_uncorrectable_total per station, labelled by channel, receiver, source, ensemble, sid and service. Values not known now have no line. Level: read.",
+        "responses": {
+          "200": {
+            "description": "Prometheus text",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "magicdab_synced{channel=\"5D\",receiver=\"main\",source=\"tuner\",ensemble=\"Example\"} 1\nmagicdab_loudness_short_term_lufs{channel=\"5D\",receiver=\"main\",source=\"tuner\",ensemble=\"Example\",sid=\"4C7E\",service=\"Radio A\"} -21.4\n"
               }
             }
           },
@@ -906,6 +969,249 @@
             "nullable": true,
             "additionalProperties": true,
             "description": "frames, AU and Reed-Solomon errors since the start of decoding"
+          }
+        }
+      },
+      "Loudness": {
+        "type": "object",
+        "nullable": true,
+        "description": "null while the station's sound is not decoded",
+        "properties": {
+          "momentary": {
+            "type": "number",
+            "nullable": true,
+            "description": "LUFS, 400 ms"
+          },
+          "shortTerm": {
+            "type": "number",
+            "nullable": true,
+            "description": "LUFS, 3 s"
+          },
+          "mean60": {
+            "type": "number",
+            "nullable": true,
+            "description": "LUFS, mean of the last minute (ungated)"
+          },
+          "max60": {
+            "type": "number",
+            "nullable": true,
+            "description": "LUFS, highest momentary of the last minute"
+          },
+          "peak60": {
+            "type": "number",
+            "nullable": true,
+            "description": "dBFS, sample peak of the last minute"
+          },
+          "silentSeconds": {
+            "type": "integer",
+            "description": "0 while audible"
+          },
+          "seconds": {
+            "type": "number",
+            "description": "how much of the last minute was measured"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "nullable": true
+            },
+            "description": "with ?history=true: short-term loudness (LUFS) of every second of the last minute, the last one now"
+          }
+        }
+      },
+      "Errors": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "seconds": {
+            "type": "integer"
+          },
+          "auErrorPercent": {
+            "type": "number",
+            "nullable": true
+          },
+          "auErrors": {
+            "type": "integer"
+          },
+          "frameErrors": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "integer"
+          },
+          "rsCorrectedBytes": {
+            "type": "integer"
+          },
+          "rsUncorrectable": {
+            "type": "integer"
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "the decoder's counters since it started"
+          }
+        }
+      },
+      "Monitor": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "integer",
+            "description": "Unix time"
+          },
+          "monitorAll": {
+            "type": "boolean"
+          },
+          "scanning": {
+            "type": "boolean"
+          },
+          "multiplexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "example": "5D"
+                },
+                "receiver": {
+                  "type": "string",
+                  "enum": [
+                    "main",
+                    "side"
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "tuner",
+                    "edi",
+                    "eti",
+                    "file",
+                    "playback",
+                    "other"
+                  ]
+                },
+                "frequency": {
+                  "type": "integer"
+                },
+                "connected": {
+                  "type": "boolean"
+                },
+                "ensemble": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "eid": {
+                      "type": "string"
+                    },
+                    "ecc": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "label": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                },
+                "signal": {
+                  "$ref": "#/components/schemas/Signal"
+                },
+                "quality": {
+                  "$ref": "#/components/schemas/Quality"
+                },
+                "services": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "sid": {
+                        "type": "string",
+                        "example": "4C7E"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "short": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "pty": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "isAudio": {
+                        "type": "boolean"
+                      },
+                      "bitrate": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "codec": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "dls": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "audio": {
+                        "$ref": "#/components/schemas/Loudness"
+                      },
+                      "errors": {
+                        "$ref": "#/components/schemas/Errors"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Quality": {
+        "type": "object",
+        "nullable": true,
+        "description": "the reception of the last minute",
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "description": "seconds measured (up to 60)"
+          },
+          "snrMin60": {
+            "type": "number",
+            "nullable": true,
+            "description": "dB, lowest (tuner or recording only)"
+          },
+          "snrMean60": {
+            "type": "number",
+            "nullable": true,
+            "description": "dB"
+          },
+          "ficErrorPercent60": {
+            "type": "number",
+            "nullable": true
+          },
+          "unsyncedSeconds60": {
+            "type": "integer"
+          },
+          "auErrorPercent60": {
+            "type": "number",
+            "nullable": true,
+            "description": "audio units lost, all stations of the multiplex whose sound is decoded"
+          },
+          "history": {
+            "type": "array",
+            "description": "with ?history=true: [seconds ago, SNR or null, FIC errors %] for every second",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "nullable": true
+              }
+            }
           }
         }
       }

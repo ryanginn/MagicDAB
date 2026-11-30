@@ -263,6 +263,31 @@ impl Slot {
     }
 
     /// The DX recording played back here.
+    /// This multiplex for monitoring (radio/api.rs `mux_json`).
+    pub(super) fn monitor_json(&self, channel: &str, monitor: &crate::monitor::Monitor, history: bool) -> Value {
+        let mut v = super::api::mux_json(channel, &self.ensemble, &self.labels, &self.services, monitor, history);
+        v["receiver"] = json!("side");
+        v["source"] = json!(match &self.input {
+            Input::Stream(_) => match crate::etiinput::Source::parse(&self.url) {
+                Some(src) if !src.edi => "eti",
+                _ => "edi",
+            },
+            Input::Recording(_) => "file",
+            Input::File(_) => "playback",
+        });
+        v["frequency"] = json!(self.frequency);
+        v["connected"] = json!(match &self.input {
+            Input::Stream(e) => e.connected.load(std::sync::atomic::Ordering::Relaxed),
+            _ => true,
+        });
+        let mut sig = self.signal_json();
+        if let Some(o) = sig.as_object_mut() {
+            o.remove("type");
+        }
+        v["signal"] = sig;
+        v
+    }
+
     pub fn playback_name(&self) -> Option<&str> {
         match &self.input {
             Input::File(p) => Some(p.name.as_str()),
@@ -769,11 +794,13 @@ impl Radio {
                     return None;
                 }
                 let url = self.settings.channel_maps.iter().find(|m| m.channel.eq_ignore_ascii_case(&e.channel)).map(|m| m.url.as_str());
-                if !on {
+                // (monitoring keeps the multiplexes of the streams: monitor_tick)
+                let monitored = self.settings.monitor_all && e.kind == Kind::Stream;
+                if !on && !monitored {
                     Some((e.id, "listeners' own multiplexes are off"))
                 } else if url != Some(e.slot.url.as_str()) {
                     Some((e.id, "its channel map changed"))
-                } else if !crate::access::channel_allowed(&self.settings.access.allowed_channels, &e.channel) {
+                } else if !monitored && !crate::access::channel_allowed(&self.settings.access.allowed_channels, &e.channel) {
                     Some((e.id, "listeners may not tune to it"))
                 } else {
                     None
@@ -821,6 +848,15 @@ impl Radio {
             let mut keys: Vec<ServiceKey> = wanted.iter().map(|w| w.0).filter(|k| s.ensemble.services.contains_key(&k.sid)).collect();
             keys.sort();
             keys.truncate(max);
+            // monitoring: the sound of every station (monitor.rs)
+            if self.settings.monitor_all && e.kind != Kind::Playback {
+                for sv in s.ensemble.services.values().filter(|sv| sv.is_audio()) {
+                    let k = ServiceKey { sid: sv.sid, scids: 0 };
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+            }
             let set: HashSet<ServiceKey> = keys.into_iter().collect();
             for k in set.difference(&s.decoding) {
                 s.rx.send(RxCommand::StartService(*k));
@@ -898,7 +934,14 @@ impl Radio {
         }
         let now = Instant::now();
         self.slots.swept = now;
-        for e in self.slots.sweep(&self.hub.slot_counts(), now) {
+        // (monitoring keeps the multiplexes of the streams, as if listened to)
+        let mut counts = self.hub.slot_counts();
+        if self.settings.monitor_all {
+            for e in self.slots.iter().filter(|e| e.kind == Kind::Stream) {
+                *counts.entry(e.id).or_insert(0) += 1;
+            }
+        }
+        for e in self.slots.sweep(&counts, now) {
             log::info!("{}: side receiver closed (nobody listened for {} s)", e.channel, e.kind.linger().as_secs());
             stop(e.slot);
         }
@@ -932,6 +975,45 @@ impl Radio {
             }
         }
         if changed {
+            self.update_decoding();
+        }
+    }
+
+    /// Monitoring (monitor.rs): every multiplex mapped to a stream gets a
+    /// side receiver of its own (the main receiver's channel excepted), kept
+    /// open as if listened to (side_tick); stations no longer decoded are
+    /// forgotten. Every 10 s.
+    pub(super) fn monitor_tick(&mut self) {
+        if self.monitor_checked.elapsed() < Duration::from_secs(10) {
+            return;
+        }
+        self.monitor_checked = Instant::now();
+        self.monitor.sweep();
+        if !self.settings.monitor_all {
+            return;
+        }
+        let main = if self.scan.is_some() { None } else { self.channel.clone() };
+        let missing: Vec<String> = self
+            .settings
+            .channel_maps
+            .iter()
+            .filter(|m| crate::etiinput::Source::parse(&m.url).is_some())
+            .filter_map(|m| band_channel(&m.channel))
+            .filter(|c| main.as_deref() != Some(c.as_str()) && self.slots.find(c).is_none())
+            .collect();
+        let mut opened = false;
+        for ch in missing {
+            let id = self.slots.next_id();
+            match self.open_slot(&ch, id) {
+                Ok(slot) => {
+                    self.slots.open(&ch, Kind::Stream, slot);
+                    log::info!("{ch}: side receiver for monitoring");
+                    opened = true;
+                }
+                Err(e) => log::warn!("{ch}: no side receiver for monitoring: {e}"),
+            }
+        }
+        if opened {
             self.update_decoding();
         }
     }
@@ -982,6 +1064,7 @@ impl Radio {
         let channel = channel.as_str();
         match ev {
             RxEvent::Signal(sig) => {
+                self.monitor.signal(channel, &sig);
                 s.signal = sig;
                 self.hub.broadcast(text(&s.signal_json()), |c| c.slot == id);
             }
@@ -1057,6 +1140,7 @@ impl Radio {
                 self.hub.broadcast(text(&time_json(s.time, &s.ensemble)), |c| c.slot == id);
             }
             RxEvent::Audio { key, pcm } => {
+                self.monitor.audio(channel, key, &pcm);
                 let (o, p) = s.wants.get(&key).copied().unwrap_or((false, false));
                 s.audio.push(&self.hub, key, &pcm, o, p);
                 if self.speaker_on == Some((id, key)) {
@@ -1079,6 +1163,7 @@ impl Radio {
                 self.slot_publish_label(id, key, label);
             }
             RxEvent::Stats { key, stats, .. } => {
+                self.monitor.stats(channel, key, &stats);
                 let m = text(&stats_json(key, &stats));
                 s.services.entry(key).or_default().stats = Some(stats);
                 self.hub.broadcast(m, |c| c.slot == id && c.service == Some(key));

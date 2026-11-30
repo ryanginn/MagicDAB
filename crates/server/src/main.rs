@@ -28,6 +28,7 @@ mod linker;
 mod linking;
 mod localtime;
 mod logbuf;
+mod monitor;
 mod public;
 mod radio;
 mod radiodns;

@@ -434,6 +434,13 @@ pub struct Radio {
     /// Side slots: multiplexes listeners chose themselves, each on a receiver
     /// of its own next to this main one (radio/slots.rs).
     slots: slots::Table<slots::Slot>,
+    /// Loudness and errors of the stations decoded (monitor.rs), and when the
+    /// side receivers of monitoring were last looked at.
+    monitor: crate::monitor::Monitor,
+    monitor_checked: Instant,
+    /// The Monitoring view: when it last got the data, who got the minute before.
+    monitor_pushed: Instant,
+    monitor_told: HashSet<u64>,
     /// Statistics for admins (radio/stats.rs).
     stats: stats::State,
     /// ETI recordings of multiplexes heard for the first time (radio/dxrec.rs).
@@ -678,6 +685,10 @@ impl Radio {
             stream_silence: None,
             service_lock,
             slots: slots::Table::new(),
+            monitor: Default::default(),
+            monitor_checked: Instant::now(),
+            monitor_pushed: Instant::now(),
+            monitor_told: HashSet::new(),
             stats: stats::State::new(),
             dxrec: dxrec::State::new(),
             newmux: None,
@@ -1270,6 +1281,8 @@ impl Radio {
         self.spi.save_if_due();
         self.check_services();
         self.side_tick();
+        self.monitor_tick();
+        self.monitor_push();
         self.playback_tick();
         self.dxrec_tick();
         self.newmux_tick();
