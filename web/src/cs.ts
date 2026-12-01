@@ -101,6 +101,8 @@ export const cs = {
   cancel: "Zrušit",
   spi_receiving: "Příjem z multiplexu",
   spi_objects: "objektů",
+  spi_carousel: "Obsah karuselu",
+  spi_waiting: "čeká",
   download: "Stáhnout",
   not_cached: "není v místní mezipaměti log",
   stream_rate: "Stream",

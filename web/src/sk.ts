@@ -101,6 +101,8 @@ export const sk = {
   cancel: "Zrušiť",
   spi_receiving: "Príjem z multiplexu",
   spi_objects: "objektov",
+  spi_carousel: "Obsah karuselu",
+  spi_waiting: "čaká",
   download: "Stiahnuť",
   not_cached: "nie je v miestnej vyrovnávacej pamäti lôg",
   stream_rate: "Stream",

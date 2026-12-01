@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, FileCode2, Image as ImageIcon, Link2, Radio, Tag } from 'lucide-react'
-import { useStore } from '../store'
+import { ArrowLeft, Check, FileCode2, Image as ImageIcon, Link2, Radio, Tag } from 'lucide-react'
+import { load, save, useStore } from '../store'
 import { useT } from '../i18n'
-import { requestLogo, send } from '../ws'
+import { requestLogo, send, setSubscriptions } from '../ws'
 import { whenShort } from '../util'
 import { safeUrl } from '../components/common'
 import { genreLabel, genrePath } from '../genres'
-import type { SpiDoc, SpiIssue } from '../types'
+import type { CarouselObject, SpiDoc, SpiIssue } from '../types'
 
 const OpenPicture = createContext<(p: Picture) => void>(() => undefined)
 
@@ -544,6 +544,52 @@ function guideOf(url: string): { day: Date; sid?: number; id?: string } | null {
   return { day: new Date(Number(r[3]), Number(r[4]) - 1, Number(r[5])), sid: r[1] ? parseInt(r[1], 16) : undefined, id: r[2] }
 }
 
+/** What kind of object a carousel sends: a picture, an SPI document or the MOT type. */
+function objectKind(o: CarouselObject) {
+  if (o.contentType === 2) return ['GIF', 'JPEG', 'BMP', 'PNG'][o.contentSubtype] ?? `2/${o.contentSubtype}`
+  if (o.contentType === 7) return 'SPI'
+  return `${o.contentType}/${o.contentSubtype}`
+}
+
+/** The objects of a carousel's MOT directory and how far each came. */
+function CarouselList({ list }: { list: CarouselObject[] }) {
+  const t = useT()
+  const [open, setOpen] = useState(() => load('spiCarousel', true))
+  return (
+    <details
+      className="spi-carousel"
+      open={open}
+      onToggle={(e) => {
+        const o = (e.target as HTMLDetailsElement).open
+        setOpen(o)
+        save('spiCarousel', o)
+      }}
+    >
+      <summary>{t('spi_carousel')}</summary>
+      <div className="spi-car-list">
+        {list.map((o, i) => (
+          <div key={i} className={'spi-car-row' + (o.done ? ' done' : '')}>
+            <span className="spi-car-name" title={o.name}>
+              {o.name}
+            </span>
+            <span className="hint">{objectKind(o)}</span>
+            <span className="spi-car-num hint">{fmtSize(o.size)}</span>
+            <span className="spi-car-num">
+              {o.done ? (
+                <Check size={14} />
+              ) : o.received > 0 && o.size > 0 ? (
+                `${Math.floor((100 * o.received) / o.size)}%`
+              ) : (
+                <span className="hint">{t('spi_waiting')}</span>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 export default function SpiView() {
   const t = useT()
   const docs = useStore((s) => s.spiDocs)
@@ -552,6 +598,9 @@ export default function SpiView() {
   const [picture, setPicture] = useState<Picture | null>(null)
   useEffect(() => {
     send({ type: 'getSpiDocs' })
+    // (the objects of the carousels come only while this view is open)
+    setSubscriptions({ spiCarousel: true })
+    return () => setSubscriptions({ spiCarousel: false })
   }, [])
   const ueid = useStore((s) => s.ensemble.ueid ?? null)
   const lang = useStore((s) => s.lang)
@@ -613,6 +662,7 @@ export default function SpiView() {
                   <div className="progress">
                     <div style={{ width: `${pct}%` }} />
                   </div>
+                  {p.list && p.list.length > 0 && <CarouselList list={p.list} />}
                 </div>
               )
             })}

@@ -101,6 +101,8 @@ export const nl = {
   cancel: "Annuleren",
   spi_receiving: "Ontvangen van de multiplex",
   spi_objects: "objecten",
+  spi_carousel: "Inhoud van de carrousel",
+  spi_waiting: "wacht",
   download: "Downloaden",
   not_cached: "niet in de lokale logocache",
   stream_rate: "Stream",

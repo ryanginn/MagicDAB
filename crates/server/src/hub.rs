@@ -49,6 +49,8 @@ pub struct Subscriptions {
     pub traffic: bool,
     /// Loudness and errors of the stations (monitor.rs, the Monitoring view).
     pub monitor: bool,
+    /// The objects of the SPI carousels (the SPI view).
+    pub spi_carousel: bool,
 }
 
 pub struct Client {

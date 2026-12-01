@@ -606,6 +606,16 @@ impl Radio {
         self.send_slot_view(client);
     }
 
+    /// The progress of the data services of the receiver a client listens
+    /// to, with the objects of the carousels.
+    pub(super) fn data_progress_for(&self, client: u64) -> serde_json::Value {
+        let id = self.hub.slot_of(client);
+        match self.slots.get(id) {
+            Some(e) if id != 0 => data_progress_json(Some(e.channel.as_str()), &e.slot.ensemble, &e.slot.data_progress, true),
+            _ => self.data_progress_json(),
+        }
+    }
+
     /// What a client shows of the receiver it listens to now: the state, the
     /// ensemble, the signal, the time, TII and data services, the DLS lines.
     fn send_slot_view(&mut self, client: u64) {
@@ -639,7 +649,7 @@ impl Radio {
             text(&s.signal_json()),
             text(&time_json(s.time, &s.ensemble)),
             text(&tii),
-            text(&data_progress_json(Some(e.channel.as_str()), &s.ensemble, &s.data_progress)),
+            text(&data_progress_json(Some(e.channel.as_str()), &s.ensemble, &s.data_progress, true)),
             text(&dls_lines_json(&s.services)),
             text(&link),
         ] {
@@ -1186,9 +1196,11 @@ impl Radio {
                 self.spi.si_seen.clear();
                 self.spi.logo_seen.clear();
             }
-            RxEvent::DataProgress { sid, scid, ua_type, progress } => {
-                note_data_progress(&mut s.data_progress, channel, sid, scid, ua_type, progress);
-                self.hub.broadcast(text(&data_progress_json(Some(channel), &s.ensemble, &s.data_progress)), |c| c.slot == id);
+            RxEvent::DataProgress { sid, scid, ua_type, progress, objects } => {
+                note_data_progress(&mut s.data_progress, channel, sid, scid, ua_type, progress, objects);
+                let (ens, p) = (&s.ensemble, &s.data_progress);
+                self.hub.broadcast(text(&data_progress_json(Some(channel), ens, p, false)), |c| c.slot == id && !c.subs.spi_carousel);
+                self.hub.broadcast(text(&data_progress_json(Some(channel), ens, p, true)), |c| c.slot == id && c.subs.spi_carousel);
             }
             RxEvent::XpadProgress { key, objects } => {
                 let app = slideshow_app(&s.ensemble, key);

@@ -127,7 +127,15 @@ impl Radio {
     }
 
     pub(super) fn data_progress_json(&self) -> Value {
-        data_progress_json(self.channel.as_deref(), &self.ensemble, &self.data_progress)
+        data_progress_json(self.channel.as_deref(), &self.ensemble, &self.data_progress, true)
+    }
+
+    /// The progress of the data services of the main receiver to its pages,
+    /// with the objects of the carousels to those that show them.
+    pub(super) fn broadcast_data_progress(&self) {
+        let (ch, ens, p) = (self.channel.as_deref(), &self.ensemble, &self.data_progress);
+        self.hub.broadcast(text(&data_progress_json(ch, ens, p, false)), |c| c.on_main() && !c.subs.spi_carousel);
+        self.hub.broadcast(text(&data_progress_json(ch, ens, p, true)), |c| c.on_main() && c.subs.spi_carousel);
     }
 
     pub(super) fn state_json(&self) -> Value {
@@ -443,12 +451,17 @@ pub(super) fn time_json(time: Option<DabTime>, ens: &Ensemble) -> Value {
     }
 }
 
-pub(super) fn data_progress_json(channel: Option<&str>, ens: &Ensemble, progress: &DataProgress) -> Value {
+/// `objects`: with the objects of each carousel (the SPI view shows them).
+pub(super) fn data_progress_json(channel: Option<&str>, ens: &Ensemble, progress: &DataProgress, objects: bool) -> Value {
     let items: Vec<Value> = progress
         .iter()
-        .map(|((sid, scid), (ua, p, _))| {
+        .map(|((sid, scid), (ua, p, _, list))| {
             let label = ens.services.get(sid).and_then(|s| s.label.as_ref()).map(|l| l.text.clone());
-            json!({"sid": format!("{sid:X}"), "scid": scid, "ua": ua, "label": label, "objects": p.objects, "objectsDone": p.objects_done, "bytes": p.bytes, "bytesDone": p.bytes_done, "segments": p.segments, "segmentsTotal": p.segments_total})
+            let mut v = json!({"sid": format!("{sid:X}"), "scid": scid, "ua": ua, "label": label, "objects": p.objects, "objectsDone": p.objects_done, "bytes": p.bytes, "bytesDone": p.bytes_done, "segments": p.segments, "segmentsTotal": p.segments_total});
+            if objects {
+                v["list"] = json!(list);
+            }
+            v
         })
         .collect();
     json!({"type": "dataProgress", "channel": channel, "items": items})
@@ -462,6 +475,7 @@ pub(super) fn note_data_progress(
     scid: u16,
     ua_type: u16,
     progress: magicdab_dab::mot::CarouselProgress,
+    objects: Vec<magicdab_dab::mot::CarouselObject>,
 ) {
     let e = match map.entry((sid, scid)) {
         std::collections::hash_map::Entry::Vacant(v) => {
@@ -474,11 +488,12 @@ pub(super) fn note_data_progress(
             } else {
                 log::info!("SPI {ch}: receiving service {sid:X} (UA {ua_type:#05x}), objects with their own headers");
             }
-            v.insert((ua_type, progress, false))
+            v.insert((ua_type, progress, false, Vec::new()))
         }
         std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
     };
     e.1 = progress;
+    e.3 = objects;
     if progress.objects > 0 && progress.objects_done == progress.objects && !e.2 {
         e.2 = true;
         log::info!("SPI {ch}: carousel of service {sid:X} complete ({} objects)", progress.objects);

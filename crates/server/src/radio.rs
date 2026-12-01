@@ -1613,7 +1613,9 @@ impl Overload {
 }
 
 /// Reception of the SPI carousels of a multiplex: (SId, SCId) -> (UA type, progress, complete logged).
-type DataProgress = HashMap<(u32, u16), (u16, magicdab_dab::mot::CarouselProgress, bool)>;
+/// Data services in directory mode: (user application, progress, complete
+/// once, the objects of the directory).
+type DataProgress = HashMap<(u32, u16), (u16, magicdab_dab::mot::CarouselProgress, bool, Vec<magicdab_dab::mot::CarouselObject>)>;
 
 pub fn spawn(mut radio: Radio) -> (Sender<Command>, std::thread::JoinHandle<()>) {
     let (tx, rx) = crossbeam_channel::unbounded();

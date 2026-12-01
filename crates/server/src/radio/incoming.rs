@@ -211,7 +211,11 @@ impl Radio {
                 let journaline = msg["journaline"].as_bool();
                 let traffic = msg["traffic"].as_bool();
                 let monitor = msg["monitor"].as_bool();
+                let spi_carousel = msg["spiCarousel"].as_bool();
                 self.hub.update(client, |c| {
+                    if let Some(v) = spi_carousel {
+                        c.subs.spi_carousel = v;
+                    }
                     if let Some(v) = monitor {
                         c.subs.monitor = v;
                     }
@@ -277,6 +281,9 @@ impl Radio {
                     for (i, part) in events.chunks(SNAPSHOT_PART).enumerate() {
                         self.hub.send(client, text(&json!({"type": "tpeg", "events": part, "all": i == 0})));
                     }
+                }
+                if spi_carousel == Some(true) {
+                    self.hub.send(client, text(&self.data_progress_for(client)));
                 }
                 self.update_decoding();
             }

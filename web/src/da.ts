@@ -101,6 +101,8 @@ export const da = {
   cancel: "Annuller",
   spi_receiving: "Modtager fra multiplexen",
   spi_objects: "objekter",
+  spi_carousel: "Indhold i karrusellen",
+  spi_waiting: "venter",
   download: "Hent",
   not_cached: "ikke i den lokale logo-cache",
   stream_rate: "Stream",

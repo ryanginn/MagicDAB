@@ -211,6 +211,8 @@ pub enum RxEvent {
         scid: u16,
         ua_type: u16,
         progress: crate::mot::CarouselProgress,
+        /// The objects of its MOT directory.
+        objects: Vec<crate::mot::CarouselObject>,
     },
     Stats {
         key: ServiceKey,
@@ -1354,7 +1356,8 @@ impl Core {
         for pc in &self.packet_channels {
             for (mot, sid, scid, ua) in pc.components.values() {
                 if let Some(progress) = mot.carousel_progress() {
-                    let _ = self.events.send(RxEvent::DataProgress { sid: *sid, scid: *scid, ua_type: *ua, progress });
+                    let objects = mot.carousel_objects();
+                    let _ = self.events.send(RxEvent::DataProgress { sid: *sid, scid: *scid, ua_type: *ua, progress, objects });
                 }
             }
         }

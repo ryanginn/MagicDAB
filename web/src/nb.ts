@@ -101,6 +101,8 @@ export const nb = {
   cancel: "Avbryt",
   spi_receiving: "Mottar fra multipleksen",
   spi_objects: "objekter",
+  spi_carousel: "Innhold i karusellen",
+  spi_waiting: "venter",
   download: "Last ned",
   not_cached: "ikke i den lokale logobufferen",
   stream_rate: "Strøm",

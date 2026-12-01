@@ -101,6 +101,8 @@ export const es = {
   cancel: "Cancelar",
   spi_receiving: "Recibiendo del múltiplex",
   spi_objects: "objetos",
+  spi_carousel: "Contenido del carrusel",
+  spi_waiting: "en espera",
   download: "Descargar",
   not_cached: "no está en la caché local de logos",
   stream_rate: "Stream",

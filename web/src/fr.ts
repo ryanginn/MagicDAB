@@ -101,6 +101,8 @@ export const fr = {
   cancel: "Annuler",
   spi_receiving: "Réception depuis le multiplex",
   spi_objects: "objets",
+  spi_carousel: "Contenu du carrousel",
+  spi_waiting: "en attente",
   download: "Télécharger",
   not_cached: "absent du cache local des logos",
   stream_rate: "Flux",

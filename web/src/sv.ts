@@ -101,6 +101,8 @@ export const sv = {
   cancel: "Avbryt",
   spi_receiving: "Tar emot från multiplexen",
   spi_objects: "objekt",
+  spi_carousel: "Innehåll i karusellen",
+  spi_waiting: "väntar",
   download: "Ladda ner",
   not_cached: "inte i den lokala logotypcachen",
   stream_rate: "Ström",

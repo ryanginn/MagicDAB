@@ -254,6 +254,19 @@ pub struct CarouselProgress {
     pub segments_total: usize,
 }
 
+/// One object of the MOT directory of a carousel and how much of it came.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarouselObject {
+    pub name: String,
+    pub content_type: u8,
+    pub content_subtype: u16,
+    pub size: usize,
+    /// Body bytes received (all of them once complete).
+    pub received: usize,
+    pub done: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DirectoryEntry {
     pub transport_id: u16,
@@ -414,6 +427,29 @@ impl MotDecoder {
             }
         }
         Some(p)
+    }
+
+    /// The objects of the current MOT directory, in its order (none in header
+    /// mode): what the carousel sends now.
+    pub fn carousel_objects(&self) -> Vec<CarouselObject> {
+        let Some((_, entries)) = self.directory.as_ref() else { return Vec::new() };
+        entries
+            .iter()
+            .map(|e| {
+                let h = &e.header;
+                let done = self.carousel.contains(&e.transport_id);
+                let received =
+                    if done { h.body_size } else { self.pending.get(&e.transport_id).map_or(0, |p| p.body.size.min(h.body_size)) };
+                CarouselObject {
+                    name: if h.content_name.is_empty() { format!("TID {}", e.transport_id) } else { h.content_name.clone() },
+                    content_type: h.content_type,
+                    content_subtype: h.content_subtype,
+                    size: h.body_size,
+                    received,
+                    done,
+                }
+            })
+            .collect()
     }
 
     /// Object being received in header mode (e.g. a slide), once its MOT header
@@ -800,6 +836,9 @@ mod tests {
         // (these test data groups carry no CRC)
         assert!(has("noCrc").is_some());
         assert_eq!(out[0].directory_names.as_slice(), ["b.png", "a.bin"]);
+        // what the carousel sends: b.png still to come, a.bin complete
+        let objects: Vec<(String, bool, usize)> = m.carousel_objects().into_iter().map(|o| (o.name, o.done, o.received)).collect();
+        assert_eq!(objects, [("b.png".to_string(), false, 0), ("a.bin".to_string(), true, 80)]);
         // packets jumping right before the directory, time after time
         m.packet_continuity(4, 3);
         assert!(m.issues.0.iter().any(|i| i.code == "ciLoop"));

@@ -101,6 +101,8 @@ export const it = {
   cancel: "Annulla",
   spi_receiving: "Ricezione dal multiplex",
   spi_objects: "oggetti",
+  spi_carousel: "Contenuto del carosello",
+  spi_waiting: "in attesa",
   download: "Scarica",
   not_cached: "non nella cache locale dei loghi",
   stream_rate: "Stream",

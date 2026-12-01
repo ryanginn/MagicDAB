@@ -99,6 +99,8 @@ export const de = {
   cancel: "Abbrechen",
   spi_receiving: "Empfang vom Multiplex",
   spi_objects: "Objekte",
+  spi_carousel: "Inhalt des Karussells",
+  spi_waiting: "wartet",
   download: "Download",
   not_cached: "nicht im lokalen Logo-Cache vorhanden",
   stream_rate: "Datenstrom",

@@ -738,6 +738,18 @@ export interface DataProgress {
   bytesDone: number
   segments?: number
   segmentsTotal?: number
+  /** The objects of its MOT directory (while the SPI view is open). */
+  list?: CarouselObject[]
+}
+
+/** One object a carousel sends now (server: dab mot.rs CarouselObject). */
+export interface CarouselObject {
+  name: string
+  contentType: number
+  contentSubtype: number
+  size: number
+  received: number
+  done: boolean
 }
 
 /** Statistics of the server (admins, the Statistics view); CPU in % of one

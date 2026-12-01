@@ -101,6 +101,8 @@ export const hr = {
   cancel: "Odustani",
   spi_receiving: "Prijam s multipleksa",
   spi_objects: "objekata",
+  spi_carousel: "Sadržaj vrtuljka",
+  spi_waiting: "čeka",
   download: "Preuzmi",
   not_cached: "nije u lokalnoj predmemoriji logotipa",
   stream_rate: "Stream",

@@ -4922,6 +4922,43 @@ button.spi-logo:disabled {
   overflow: hidden;
 }
 
+.spi-carousel {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.spi-carousel summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  padding: 2px 0;
+}
+
+.spi-car-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 4.5em;
+  gap: 3px 12px;
+  margin-top: 4px;
+}
+
+.spi-car-row {
+  display: contents;
+}
+
+.spi-car-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spi-car-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.spi-car-row.done .spi-car-num:last-child {
+  color: var(--accent);
+}
+
 .spi-prog-item .progress > div {
   height: 100%;
   background: var(--accent);

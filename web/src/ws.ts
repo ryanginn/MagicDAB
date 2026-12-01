@@ -721,7 +721,7 @@ setInterval(() => {
 
 // current subscriptions derived from the visible view
 // (the program's sound output: its buffer and loudness while the page is seen)
-let subs = { spectrum: false, tiiPairs: false, log: false, linking: false, serverStats: false, speaker: !document.hidden, journaline: false, traffic: false, monitor: false }
+let subs = { spectrum: false, tiiPairs: false, log: false, linking: false, serverStats: false, speaker: !document.hidden, journaline: false, traffic: false, monitor: false, spiCarousel: false }
 document.addEventListener('visibilitychange', () => {
   if (subs.speaker === document.hidden) setSubscriptions({ speaker: !document.hidden })
 })

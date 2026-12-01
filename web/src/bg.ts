@@ -101,6 +101,8 @@ export const bg = {
   cancel: "Отказ",
   spi_receiving: "Приемане от мултиплекса",
   spi_objects: "обекта",
+  spi_carousel: "Съдържание на въртележката",
+  spi_waiting: "чака",
   download: "Изтегли",
   not_cached: "не е в локалния кеш на логата",
   stream_rate: "Поток",

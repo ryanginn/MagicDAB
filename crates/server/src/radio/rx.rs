@@ -299,10 +299,10 @@ impl Radio {
                 }
                 self.observe_si();
             }
-            RxEvent::DataProgress { sid, scid, ua_type, progress } => {
+            RxEvent::DataProgress { sid, scid, ua_type, progress, objects } => {
                 let ch = self.channel.clone().unwrap_or_default();
-                note_data_progress(&mut self.data_progress, &ch, sid, scid, ua_type, progress);
-                self.hub.broadcast_main(text(&self.data_progress_json()));
+                note_data_progress(&mut self.data_progress, &ch, sid, scid, ua_type, progress, objects);
+                self.broadcast_data_progress();
             }
             RxEvent::XpadProgress { key, objects } => {
                 let app = self.slideshow_app_type(key);
