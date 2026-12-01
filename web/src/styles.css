@@ -4920,6 +4920,7 @@ button.spi-logo:disabled {
   border-radius: 3px;
   background: var(--divider-soft);
   overflow: hidden;
+  max-width: none;
 }
 
 .spi-carousel {
