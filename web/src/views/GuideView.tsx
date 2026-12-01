@@ -15,10 +15,16 @@ export default function GuideView() {
   const ens = useStore((s) => s.ensemble)
   const list = useStore((s) => s.serviceList)
   const selected = useStore((s) => s.selected)
-  // over the air first, then the stations with a guide from RadioDNS only
+  // over the air first, then the stations with a guide from RadioDNS only; of the
+  // multiplex listened to (the guide of a station no longer in it, or of another
+  // multiplex, stays stored and comes back with it)
+  const here = useMemo(() => new Set((ens.services ?? []).map((x) => x.sid)), [ens.services])
   const sids = useMemo(
-    () => [...new Set([...Object.keys(index), ...(useRadioDns ? Object.keys(indexNet) : [])])].map((h) => parseInt(h, 16)),
-    [index, indexNet, useRadioDns],
+    () =>
+      [...new Set([...Object.keys(index), ...(useRadioDns ? Object.keys(indexNet) : [])])]
+        .map((h) => parseInt(h, 16))
+        .filter((s) => here.size === 0 || here.has(s)),
+    [index, indexNet, useRadioDns, here],
   )
   const [sid, setSid] = useState<number | null>(null)
   const cur = sid ?? (selected && sids.includes(selected.sid) ? selected.sid : sids[0] ?? null)
