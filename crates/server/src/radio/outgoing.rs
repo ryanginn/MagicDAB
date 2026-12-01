@@ -316,6 +316,7 @@ impl Radio {
         if !self.dx_results.is_empty() {
             self.hub.send(client, text(&self.dx_json()));
         }
+        self.hub.send(client, text(&self.dx_hidden.json()));
         self.hub.send(client, text(&dls_lines_json(&self.services)));
         let recent: Vec<&changes::ChangeEvent> = self.changes.recent.iter().rev().take(200).collect();
         self.hub.send(client, text(&json!({"type": "changeLog", "events": recent})));

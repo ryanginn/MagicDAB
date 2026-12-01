@@ -10,7 +10,7 @@ import { startRecording, stopRecording } from '../audio/recorder'
 import { player } from '../audio/player'
 import { pageCodec } from '../audio/speaker'
 import { useEffect, useRef } from 'react'
-import { audioCoding, ensembleEntry, ensembleLabel, fullSid, hex, mhz, fmMhz, ageShort, whenShort, componentLabel, dlsKey, findService, playingService, secondaries, ANNOUNCEMENT_TYPES, announcementsFor, announcementSource } from '../util'
+import { audioCoding, channelOrder, ensembleEntry, ensembleLabel, fullSid, hex, mhz, fmMhz, ageShort, whenShort, componentLabel, dlsKey, findService, playingService, secondaries, ANNOUNCEMENT_TYPES, announcementsFor, announcementSource } from '../util'
 import type { Announcement } from '../util'
 import { announcementBack, goBack, listenToAnnouncement } from '../announcements'
 import type { Service, Linking, LinkInfo, EnsembleEntry } from '../types'
@@ -57,12 +57,6 @@ function linkingOpen(): boolean {
   } catch {
     return false
   }
-}
-
-/** Order of a DAB channel in the band (5A ... 13F), unknown last. */
-function channelOrder(ch: string | null | undefined): number {
-  const m = /^(\d+)([A-F])$/.exec(ch ?? '')
-  return m ? Number(m[1]) * 10 + m[2].charCodeAt(0) - 65 : 1000
 }
 
 /** Other multiplexes of a station (FIG 0/24): the ones on the station list

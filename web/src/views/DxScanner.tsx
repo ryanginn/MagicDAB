@@ -3,8 +3,9 @@ import L from 'leaflet'
 import { useStore, useChannelAllowed, fixedChannelOf, load, save } from '../store'
 import { useT } from '../i18n'
 import { send } from '../ws'
-import { downloadText, kw, mhz } from '../util'
-import { Flag, esc } from '../components/common'
+import { channelOrder, downloadText, kw, mhz } from '../util'
+import { Flag, esc, useDismiss } from '../components/common'
+import type { DxResult } from '../types'
 
 function levelColor(level: number | null) {
   if (level === null) return '#9e9e9e'
@@ -12,6 +13,43 @@ function levelColor(level: number | null) {
   if (level >= -15) return '#f5a524'
   return '#ef5d8a'
 }
+
+type SortKey = 'time' | 'channel' | 'frequency' | 'ueid' | 'label' | 'services' | 'snr' | 'tii' | 'level' | 'location' | 'power' | 'distance' | 'azimuth'
+
+/** What a column sorts by: a number or a text, null (not known) always last. */
+function sortValue(r: DxResult, k: SortKey): number | string | null {
+  switch (k) {
+    case 'time':
+      return r.time
+    case 'channel':
+      return channelOrder(r.channel)
+    case 'frequency':
+      return r.frequency
+    case 'ueid':
+      return r.ueid
+    case 'label':
+      return r.label.trim()
+    case 'services':
+      return r.services
+    case 'snr':
+      return r.snr
+    case 'tii':
+      return r.main !== null ? r.main * 100 + (r.sub ?? 0) : null
+    case 'level':
+      return r.level
+    case 'location':
+      return r.location?.trim() || null
+    case 'power':
+      return r.power
+    case 'distance':
+      return r.distance
+    case 'azimuth':
+      return r.azimuth
+  }
+}
+
+/** Columns whose first click sorts from the most (the newest, the strongest, the farthest). */
+const MOST_FIRST: SortKey[] = ['time', 'services', 'snr', 'level', 'power', 'distance']
 
 export default function DxScanner() {
   const t = useT()
@@ -43,12 +81,52 @@ export default function DxScanner() {
     save('dxScanChannels', next)
   }
   const [sel, setSel] = useState<number | null>(null)
+  // (the order of the table, in this browser)
+  const [sort, setSortState] = useState(() => load<{ key: SortKey; desc: boolean }>('dxSort', { key: 'time', desc: true }))
+  const sortBy = (key: SortKey) => {
+    const next = { key, desc: sort.key === key ? !sort.desc : MOST_FIRST.includes(key) }
+    setSortState(next)
+    save('dxSort', next)
+  }
+  // the transmitters and multiplexes left out (data/dx-hidden.json on the server)
+  const hidden = useStore((s) => s.dxHidden)
+  const [showHidden, setShowHidden] = useState(false)
+  const hiddenTx = (r: DxResult) => r.main !== null && hidden.transmitters.some((x) => x.ueid === r.ueid && x.main === r.main && x.sub === r.sub)
+  const hiddenMux = (r: DxResult) => hidden.multiplexes.some((x) => x.ueid === r.ueid)
+  const isHidden = (r: DxResult) => hiddenMux(r) || hiddenTx(r)
+  const unhidden = useMemo(() => results.filter((r) => !isHidden(r)), [results, hidden])
+  const hiddenCount = results.length - unhidden.length
+  const hiddenEntries = hidden.transmitters.length + hidden.multiplexes.length
+  // right click (a long press on a phone) on a result: hide it, or show it again
+  const [menu, setMenu] = useState<{ x: number; y: number; i: number } | null>(null)
+  const menuBox = useRef<HTMLDivElement>(null)
+  useDismiss([menuBox], !!menu, () => setMenu(null))
+  const hide = (r: DxResult, tx: boolean) => {
+    send({ type: 'dxHide', action: 'hide', ueid: r.ueid, label: r.label.trim(), ...(tx ? { main: r.main, sub: r.sub, location: r.location } : {}) })
+    setMenu(null)
+  }
+  const unhide = (r: DxResult) => {
+    if (hiddenTx(r)) send({ type: 'dxHide', action: 'show', ueid: r.ueid, main: r.main, sub: r.sub })
+    if (hiddenMux(r)) send({ type: 'dxHide', action: 'show', ueid: r.ueid })
+    setMenu(null)
+  }
   const mapDiv = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
   // (the transmitters already on the map: a new one outside the view moves it)
   const shownKeys = useRef<Set<string>>(new Set())
-  const rows = useMemo(() => [...results].reverse(), [results])
+  // (the results by their place in the list: the map and the table point at them so)
+  const rows = useMemo(() => {
+    const items = results.map((r, i) => ({ r, i, hidden: isHidden(r) })).filter((x) => showHidden || !x.hidden)
+    const dir = sort.desc ? -1 : 1
+    return items.sort((a, b) => {
+      const va = sortValue(a.r, sort.key)
+      const vb = sortValue(b.r, sort.key)
+      if (va === null || vb === null) return va === vb ? b.i - a.i : va === null ? 1 : -1
+      const c = typeof va === 'string' || typeof vb === 'string' ? String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) : va - vb
+      return c * dir || b.i - a.i
+    })
+  }, [results, hidden, showHidden, sort])
 
   useEffect(() => {
     if (!mapDiv.current || map.current) return
@@ -77,7 +155,7 @@ export default function DxScanner() {
     const pts: L.LatLngExpression[] = loc ? [[loc.lat, loc.lon]] : []
     let outside = false
     const seen = new Set<string>()
-    results.forEach((r, i) => {
+    rows.forEach(({ r, i, hidden: off }) => {
       if (r.lat === null || r.lon === null) return
       const key = `${r.ueid}-${r.main}-${r.sub}`
       if (seen.has(key)) return
@@ -87,7 +165,7 @@ export default function DxScanner() {
         shownKeys.current.add(key)
         if (map.current && !map.current.getBounds().contains([r.lat, r.lon])) outside = true
       }
-      L.circleMarker([r.lat, r.lon], { radius: sel === i ? 9 : 6, color: '#fff', weight: 1.5, fillColor: levelColor(r.level), fillOpacity: 0.9 })
+      L.circleMarker([r.lat, r.lon], { radius: sel === i ? 9 : 6, color: '#fff', weight: 1.5, fillColor: off ? '#9e9e9e' : levelColor(r.level), fillOpacity: off ? 0.5 : 0.9 })
         .bindTooltip(esc(`${r.channel} ${r.label} ${r.main}-${r.sub} ${r.location ?? ''}`))
         .on('click', () => setSel(i))
         .addTo(lg)
@@ -95,12 +173,13 @@ export default function DxScanner() {
     // (a transmitter heard outside the view, e.g. far away or without the
     // receiver location, where the map starts over Poland: all of them shown)
     if (outside && map.current && pts.length) map.current.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 9 })
-  }, [results, sel, hello?.location])
+  }, [rows, sel, hello?.location])
 
+  // (the exports: what is not hidden)
   const csv = () =>
     [
       'Time;Channel;Frequency;UEID;Label;Services;SNR;Main;Sub;Level;Location;Power;Distance;Azimuth;Latitude;Longitude',
-      ...results.map((r) =>
+      ...unhidden.map((r) =>
         [new Date(r.time * 1000).toISOString(), r.channel, r.frequency, r.ueid, r.label, r.services, r.snr, r.main ?? '', r.sub ?? '', r.level ?? '', r.location ?? '', r.power ?? '', r.distance ?? '', r.azimuth ?? '', r.lat ?? '', r.lon ?? ''].join(';'),
       ),
     ].join('\n')
@@ -111,7 +190,7 @@ export default function DxScanner() {
     const utc = (t: number) => new Date(t * 1000).toISOString().slice(0, 19).replace('T', ' ')
     const tx: Record<string, unknown>[] = []
     let last = ''
-    for (const r of [...results].sort((a, b) => a.time - b.time)) {
+    for (const r of [...unhidden].sort((a, b) => a.time - b.time)) {
       const key = `${r.time}/${r.channel}/${r.ueid}`
       if (key !== last) {
         last = key
@@ -130,7 +209,7 @@ export default function DxScanner() {
         jsonVersion: 1,
         application: { name: 'MagicDAB', version: hello?.version ?? '' },
         created: utc(Date.now() / 1000),
-        scanStartTime: results.length ? utc(Math.min(...results.map((r) => r.time))) : utc(Date.now() / 1000),
+        scanStartTime: unhidden.length ? utc(Math.min(...unhidden.map((r) => r.time))) : utc(Date.now() / 1000),
         utc: true,
         data: { rx: { lat: loc?.lat ?? null, lon: loc?.lon ?? null, alt: 0 }, tx },
       },
@@ -191,13 +270,18 @@ export default function DxScanner() {
       <div className="dx-map" ref={mapDiv} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <b>
-          {t('results')} ({results.length})
+          {t('results')} ({unhidden.length})
         </b>
+        {hiddenCount > 0 && (
+          <label className="dx-show-hidden">
+            <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> {t('dx_show_hidden')} ({hiddenCount})
+          </label>
+        )}
         <span style={{ flex: 1 }} />
-        <button className="btn" disabled={!results.length} onClick={() => downloadText('magicdab-dx.csv', csv())}>
+        <button className="btn" disabled={!unhidden.length} onClick={() => downloadText('magicdab-dx.csv', csv())}>
           {t('export_csv')}
         </button>
-        <button className="btn" disabled={!results.length} onClick={() => downloadText('magicdab-dx.json', json(), 'application/json')}>
+        <button className="btn" disabled={!unhidden.length} onClick={() => downloadText('magicdab-dx.json', json(), 'application/json')}>
           {t('export_json')}
         </button>
         <button className="btn" disabled={!results.length} onClick={() => send({ type: 'dxScan', action: 'clear' })}>
@@ -209,26 +293,43 @@ export default function DxScanner() {
           <table className="table">
             <thead>
               <tr>
-                <th>{t('time')}</th>
-                <th>{t('channel')}</th>
-                <th>{t('frequency')}</th>
-                <th>UEID</th>
-                <th>{t('ensemble')}</th>
-                <th>{t('services')}</th>
-                <th>SNR</th>
-                <th>TII</th>
-                <th>{t('level')}</th>
-                <th>{t('location')}</th>
-                <th>{t('power')}</th>
-                <th>{t('distance')}</th>
-                <th>{t('azimuth')}</th>
+                {(
+                  [
+                    ['time', t('time')],
+                    ['channel', t('channel')],
+                    ['frequency', t('frequency')],
+                    ['ueid', 'UEID'],
+                    ['label', t('ensemble')],
+                    ['services', t('services')],
+                    ['snr', 'SNR'],
+                    ['tii', 'TII'],
+                    ['level', t('level')],
+                    ['location', t('location')],
+                    ['power', t('power')],
+                    ['distance', t('distance')],
+                    ['azimuth', t('azimuth')],
+                  ] as [SortKey, string][]
+                ).map(([k, name]) => (
+                  <th key={k} className="sortable" aria-sort={sort.key === k ? (sort.desc ? 'descending' : 'ascending') : undefined} onClick={() => sortBy(k)}>
+                    {name}
+                    <span className="sort-mark">{sort.key === k ? (sort.desc ? '▾' : '▴') : ''}</span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, j) => {
-                const i = results.length - 1 - j
+              {rows.map(({ r, i, hidden: off }) => {
                 return (
-                  <tr key={i} className={sel === i ? 'sel' : ''} onClick={() => setSel(i)}>
+                  <tr
+                    key={i}
+                    className={(sel === i ? 'sel' : '') + (off ? ' dx-off' : '')}
+                    onClick={() => setSel(i)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setSel(i)
+                      setMenu({ x: e.clientX, y: e.clientY, i })
+                    }}
+                  >
                     <td>{new Date(r.time * 1000).toLocaleTimeString()}</td>
                     <td>{r.channel}</td>
                     <td>{mhz(r.frequency)}</td>
@@ -251,6 +352,62 @@ export default function DxScanner() {
           </table>
         </div>
       </div>
+      {hiddenEntries > 0 && (
+        <details className="dx-hidden">
+          <summary>
+            {t('dx_hidden')} ({hiddenEntries})
+          </summary>
+          <p className="hint">{t('dx_hidden_help')}</p>
+          {hidden.multiplexes.map((m) => (
+            <div key={'m' + m.ueid} className="dx-hidden-row">
+              <span>
+                <b>{m.label || m.ueid}</b> <span className="hint">{m.ueid}, {t('dx_whole_mux')}</span>
+              </span>
+              <button className="btn" onClick={() => send({ type: 'dxHide', action: 'show', ueid: m.ueid })}>
+                {t('dx_unhide')}
+              </button>
+            </div>
+          ))}
+          {hidden.transmitters.map((x) => (
+            <div key={`t${x.ueid}-${x.main}-${x.sub}`} className="dx-hidden-row">
+              <span>
+                <b>{x.label || x.ueid}</b> TII {x.main}-{x.sub}
+                {x.location ? `, ${x.location}` : ''} <span className="hint">{x.ueid}</span>
+              </span>
+              <button className="btn" onClick={() => send({ type: 'dxHide', action: 'show', ueid: x.ueid, main: x.main, sub: x.sub })}>
+                {t('dx_unhide')}
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {menu &&
+        results[menu.i] &&
+        (() => {
+          const r = results[menu.i]
+          const off = isHidden(r)
+          return (
+            <div ref={menuBox} className="dropdown-menu dx-menu" style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 300)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 110)) }}>
+              <div className="dropdown-title">
+                {r.label.trim()}
+                {r.main !== null ? `, TII ${r.main}-${r.sub}` : ''}
+              </div>
+              {off ? (
+                <button onClick={() => unhide(r)}>{t('dx_unhide')}</button>
+              ) : (
+                <>
+                  {r.main !== null && (
+                    <button onClick={() => hide(r, true)}>
+                      {t('dx_hide_tx')}
+                      {r.location ? <span className="hint">{r.location}</span> : null}
+                    </button>
+                  )}
+                  <button onClick={() => hide(r, false)}>{t('dx_hide_mux')}</button>
+                </>
+              )}
+            </div>
+          )
+        })()}
     </div>
   )
 }

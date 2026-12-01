@@ -3282,6 +3282,65 @@ table.table {
   border: 1px solid var(--divider-soft);
 }
 
+/* the DX results: columns sorted by a click, hidden transmitters (shown on
+   request), the menu of a result (right click) */
+.table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.table th.sortable:hover {
+  color: var(--text);
+}
+
+.table th .sort-mark {
+  display: inline-block;
+  width: 1em;
+  margin-left: 2px;
+  color: var(--accent);
+}
+
+.table tr.dx-off td {
+  color: var(--text-disabled);
+}
+
+.dx-show-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.dropdown-menu.dx-menu {
+  position: fixed;
+  right: auto;
+  margin-top: 0;
+}
+
+.dropdown-menu.dx-menu .hint {
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+.dx-hidden > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.dx-hidden .hint {
+  margin: 6px 0;
+}
+
+.dx-hidden-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--divider-soft);
+}
+
 .link-sec + .link-sec {
   margin-top: 8px;
   padding-top: 8px;

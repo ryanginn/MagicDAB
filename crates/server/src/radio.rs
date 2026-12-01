@@ -406,6 +406,8 @@ pub struct Radio {
     logos_changed: Option<Instant>,
     logos_sent: Option<Instant>,
     dx_results: Vec<DxResult>,
+    /// Transmitters and multiplexes left out of the DX results (data/dx-hidden.json).
+    dx_hidden: crate::dxhidden::DxHidden,
     dx_dirty: bool,
     recording: Vec<ServiceKey>,
     changes: ChangeTracker,
@@ -577,6 +579,7 @@ impl Radio {
         let clip_times = crate::clips::ClipTimes::load(&data_dir);
         let txdb = TxDb::load(&data_dir);
         let gain_seek = GainSeeker::load(&data_dir.join("gains.json"));
+        let dx_hidden = crate::dxhidden::DxHidden::load(&data_dir);
         let dyn_labels = crate::dynlabels::DynamicLabels::load(&data_dir.join("dynlabels.json"));
         if txdb.count > 0 {
             log::info!("transmitter database: {} entries", txdb.count);
@@ -687,6 +690,7 @@ impl Radio {
             logos_changed: None,
             logos_sent: None,
             dx_results: Vec::new(),
+            dx_hidden,
             dx_dirty: false,
             recording: Vec::new(),
             changes,

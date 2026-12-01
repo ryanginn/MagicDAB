@@ -1,7 +1,7 @@
 import type { ApkProgressState } from './components/ApkProgress'
 import { useCallback } from 'react'
 import { create } from 'zustand'
-import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, ApiToken, MonitorData, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
+import type { AnnLogEntry, AudioFormat, AudioStats, ChangeEvent, DxHidden, DxResult, Dls, Ensemble, EnsembleEntry, Hello, LogLine, LogoVariant, RadioState, ServiceText, Signal, Slide, SpiDoc, SpiIssue, TiiState, DataProgress, FmState, LinkingState, LinkInfo, Listener, ApiToken, MonitorData, Stats, StatsPoint, DxRecState, JmlObject, TrafficEvent } from './types'
 import { androidApp } from './desktop'
 
 export interface GallerySlide {
@@ -248,6 +248,7 @@ export interface Store {
   galleryUrls: Record<number, string>
   logoDialog: number | null
   dxResults: DxResult[]
+  dxHidden: DxHidden
   useRadioDns: boolean
   /** "Now playing" line of every service (util.ts: dlsKey). */
   dlsAll: Record<string, string>
@@ -388,6 +389,7 @@ export const useStore = create<Store>((set, get) => ({
   meter: null,
   logoDialog: null,
   dxResults: [],
+  dxHidden: { transmitters: [], multiplexes: [] },
   useRadioDns: load('useRadioDns', true),
   recording: null,
   rawRecord: null,

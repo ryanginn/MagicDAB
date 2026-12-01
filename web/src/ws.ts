@@ -237,6 +237,9 @@ function handleText(m: any) {
     case 'dxResults':
       st.set({ dxResults: m.results ?? [] })
       break
+    case 'dxHidden':
+      st.set({ dxHidden: { transmitters: m.transmitters ?? [], multiplexes: m.multiplexes ?? [] } })
+      break
     case 'rawRecord':
       st.set({ rawRecord: m })
       break

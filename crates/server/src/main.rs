@@ -13,6 +13,7 @@ mod clips;
 mod config;
 mod desktop;
 mod dtr100input;
+mod dxhidden;
 mod dxrec;
 mod dynlabels;
 mod embed;

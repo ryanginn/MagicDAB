@@ -22,6 +22,12 @@ export function ensembleEntry(list: EnsembleEntry[], eid: string, channels: (str
   return found.find((e) => channels.includes(e.channel)) ?? found[0] ?? null
 }
 
+/** Order of a DAB channel in the band (5A ... 13F), unknown last. */
+export function channelOrder(ch: string | null | undefined): number {
+  const m = /^(\d+)([A-F])$/.exec(ch ?? '')
+  return m ? Number(m[1]) * 10 + m[2].charCodeAt(0) - 65 : 1000
+}
+
 export function mhz(khz: number) {
   return (khz / 1000).toFixed(3)
 }

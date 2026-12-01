@@ -406,6 +406,16 @@ impl Radio {
                     _ => {}
                 }
             }
+            "dxHide" => {
+                // (whoever may run the DX scanner: the lists are of its results)
+                if !self.hub.may_tune(client) {
+                    self.notice(client, "warning", "dx_scan_restricted");
+                    return;
+                }
+                if self.dx_hidden.apply(&msg) {
+                    self.hub.broadcast_all(text(&self.dx_hidden.json()));
+                }
+            }
             "serviceList" => {
                 if !self.hub.is_admin(client) {
                     self.notice(client, "warning", "admin_required");

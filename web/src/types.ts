@@ -632,6 +632,12 @@ export interface ServiceText {
   links: string[]
 }
 
+/** Transmitters (EId + TII) and multiplexes left out of the DX results of this receiver. */
+export interface DxHidden {
+  transmitters: { ueid: string; main: number; sub: number; label: string; location: string | null }[]
+  multiplexes: { ueid: string; label: string }[]
+}
+
 export interface DxResult {
   time: number
   channel: string
