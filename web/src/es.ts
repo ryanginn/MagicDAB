@@ -33,6 +33,7 @@ export const es = {
   spih_pngAlpha: "Logo “{subject}”: PNG con canal alfa",
   spih_pngIccp: "Logo “{subject}”: PNG con perfil ICC",
   spih_logoBytes: "Logo “{subject}”: {a} B (las herramientas ODR SPI mantienen los logos antiguos por debajo de 5 kB)",
+  spih_dgFlag: "“{subject}” (SCId {text}): FIG 0/3 indica que no hay grupos de datos (bandera DG 1), pero el MOT va en grupos de datos; muchos receptores ignoran entonces todo el servicio",
   spi_si: "Información de servicios (SI)",
   spi_pi: "Información de programas (PI)",
   spi_old_guide: "Una guía antigua: su último programa fue hace más de un día.",

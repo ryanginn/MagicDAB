@@ -33,6 +33,7 @@ export const sv = {
   spih_pngAlpha: "Logotyp ”{subject}”: PNG med alfakanal",
   spih_pngIccp: "Logotyp ”{subject}”: PNG med ICC-profil",
   spih_logoBytes: "Logotyp ”{subject}”: {a} B (ODR SPI-verktygen håller äldre logotyper under 5 kB)",
+  spih_dgFlag: "”{subject}” (SCId {text}): FIG 0/3 anger inga datagrupper (DG-flagga 1), men MOT skickas i datagrupper; många mottagare ignorerar då hela tjänsten",
   spi_si: "Tjänsteinformation (SI)",
   spi_pi: "Programinformation (PI)",
   spi_old_guide: "En gammal guide: dess sista program var för mer än en dag sedan.",

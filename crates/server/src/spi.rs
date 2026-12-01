@@ -240,6 +240,8 @@ struct Index {
 struct Health {
     directory: Arc<Vec<String>>,
     mot: Vec<MotIssue>,
+    /// How the FIC signals the component the carousel comes in.
+    signalling: Vec<MotIssue>,
     document: Issues,
     logos: Issues,
 }
@@ -754,12 +756,39 @@ impl SpiStore {
             .health
             .iter()
             .map(|(ueid, h)| {
-                let mut all: Vec<&MotIssue> = h.mot.iter().chain(&h.document.0).chain(&h.logos.0).collect();
+                let mut all: Vec<&MotIssue> = h.signalling.iter().chain(&h.mot).chain(&h.document.0).chain(&h.logos.0).collect();
                 all.sort_by_key(|i| std::cmp::Reverse(i.level));
                 (format!("{ueid:06X}"), json!(all))
             })
             .collect();
         json!({"type": "spiDocs", "docs": self.index.docs, "health": health})
+    }
+
+    /// The packet component a MOT object (SPI, slideshow) came in, as FIG 0/3
+    /// signals it. A DG flag of 1 says the component carries no MSC data groups,
+    /// yet MOT travels in nothing else (EN 300 401 6.3.2, EN 301 234): receivers
+    /// that believe the flag drop the whole service (a car radio showed no logo of
+    /// a multiplex until the flag became 0, while this decoder, which ignores the
+    /// flag, showed them all). An error, of each component apart (by its SCId).
+    pub fn note_component(&mut self, ens: &Ensemble, sid: u32, scid: u16) {
+        let ueid = ens.ueid().unwrap_or(0);
+        let issue = ens
+            .services
+            .get(&sid)
+            .and_then(|s| s.components.iter().find(|c| c.scid == Some(scid)).map(|c| (s, c)))
+            .filter(|(_, c)| c.tmid == 3 && c.packet_address.is_some() && !c.dg_flag)
+            .map(|(s, _)| {
+                let name = s.label.as_ref().map(|l| l.text.clone()).unwrap_or_else(|| format!("{sid:X}"));
+                MotIssue::new(2, "dgFlag", name).text(scid.to_string())
+            });
+        let h = self.health.entry(ueid).or_default();
+        let key = scid.to_string();
+        let mut issues: Vec<MotIssue> = h.signalling.iter().filter(|i| i.text.as_deref() != Some(key.as_str())).cloned().collect();
+        issues.extend(issue);
+        if h.signalling != issues {
+            h.signalling = issues;
+            self.docs_dirty = true;
+        }
     }
 
     /// What the MOT decoder noticed of the carousel (each object carries the
@@ -969,6 +998,41 @@ mod tests {
         add(&mut s, 0xE05678, "epg", "PI", "<epg/>");
         s.forget_gone_docs(0xE05678, &[], "serviceInformation", "transport 7");
         assert_eq!(names(&s), ["E01234:SI.xml", "E05678:PI"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_carousel_signalled_without_data_groups_is_flagged() {
+        use magicdab_dab::ensemble::{Component, Label, Service};
+        let dir = std::env::temp_dir().join(format!("magicdab-spi-dg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = SpiStore::load(&dir);
+        let component = |dg_flag: bool| Component {
+            tmid: 3,
+            ctype: 60,
+            subch_id: Some(6),
+            scid: Some(12),
+            scids: Some(0),
+            primary: true,
+            ca: false,
+            label: None,
+            language: None,
+            user_apps: Vec::new(),
+            packet_address: Some(1),
+            dg_flag,
+        };
+        let mut ens = Ensemble { eid: Some(0x1234), ecc: Some(0xE1), ..Default::default() };
+        let service = Service { sid: 0xE1D234FE, is_data: true, label: Some(Label::new("Data".into(), 0)), ..Default::default() };
+        ens.services.insert(0xE1D234FE, Service { components: vec![component(false)], ..service.clone() });
+        let issues = |s: &SpiStore| s.docs_json()["health"]["E11234"].as_array().map(|a| a.len()).unwrap_or(0);
+        s.note_component(&ens, 0xE1D234FE, 12);
+        assert_eq!(s.docs_json()["health"]["E11234"][0]["code"], "dgFlag");
+        assert_eq!(s.docs_json()["health"]["E11234"][0]["text"], "12");
+        assert_eq!(s.docs_json()["health"]["E11234"][0]["level"], 2);
+        // the multiplexer set the flag right (data groups used)
+        ens.services.insert(0xE1D234FE, Service { components: vec![component(true)], ..service });
+        s.note_component(&ens, 0xE1D234FE, 12);
+        assert_eq!(issues(&s), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

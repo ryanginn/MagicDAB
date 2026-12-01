@@ -1187,7 +1187,10 @@ impl Radio {
                 let h = json!({"sid": key.sid, "aac": aac});
                 self.hub.broadcast(binary(BIN_ENCODED, &h, &data), |c| c.slot == id && c.record && c.service == Some(key));
             }
-            RxEvent::DataObject { ua_type, object, .. } => {
+            RxEvent::DataObject { sid, scid, ua_type, object } => {
+                if matches!(ua_type, 0x002 | 0x007) {
+                    self.spi.note_component(&s.ensemble, sid, scid);
+                }
                 // logos and programme guides of the shared store (the change
                 // log is of the main receiver: not its SI)
                 if ua_type == 0x007 && self.spi.on_object(&s.ensemble, &object) {

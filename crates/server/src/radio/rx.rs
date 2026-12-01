@@ -292,7 +292,10 @@ impl Radio {
                 let h = json!({"sid": key.sid, "aac": aac});
                 self.hub.broadcast(binary(BIN_ENCODED, &h, &data), |c| c.record && c.service == Some(key) && c.on_main());
             }
-            RxEvent::DataObject { ua_type, object, .. } => {
+            RxEvent::DataObject { sid, scid, ua_type, object } => {
+                if matches!(ua_type, 0x002 | 0x007) {
+                    self.spi.note_component(&self.ensemble, sid, scid);
+                }
                 if ua_type == 0x007 && self.spi.on_object(&self.ensemble, &object) {
                     self.logos_dirty = true;
                     self.logos_changed = Some(Instant::now());

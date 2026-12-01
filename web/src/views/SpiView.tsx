@@ -507,7 +507,7 @@ function SpiHealth({ issues }: { issues: SpiIssue[] }) {
           g.map((i, m) => <Issue key={`${n}.${m}`} i={i} text={line(i)} />)
         ) : (
           <details key={n} className="spi-issue-group">
-            <summary className={'spi-issue l' + g[0].level} title={g[0].level === 2 ? t('spih_level2') : undefined}>
+            <summary className={'spi-issue l' + g[0].level} title={hangs(g[0]) ? t('spih_level2') : undefined}>
               <span className="spi-issue-dot" />
               <span>
                 {line(g[0])} <span className="spi-issue-more">+{g.length - 1}</span>
@@ -523,10 +523,13 @@ function SpiHealth({ issues }: { issues: SpiIssue[] }) {
   )
 }
 
+/** An error that may hang receivers (a wrong DG flag makes them skip the service instead: its own text says so). */
+const hangs = (i: SpiIssue) => i.level === 2 && i.code !== 'dgFlag'
+
 function Issue({ i, text }: { i: SpiIssue; text: string }) {
   const t = useT()
   return (
-    <div className={'spi-issue l' + i.level} title={i.level === 2 ? t('spih_level2') : undefined}>
+    <div className={'spi-issue l' + i.level} title={hangs(i) ? t('spih_level2') : undefined}>
       <span className="spi-issue-dot" />
       <span>{text}</span>
     </div>

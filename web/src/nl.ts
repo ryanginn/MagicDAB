@@ -33,6 +33,7 @@ export const nl = {
   spih_pngAlpha: "Logo ‘{subject}’: PNG met een alfakanaal",
   spih_pngIccp: "Logo ‘{subject}’: PNG met een ICC-profiel",
   spih_logoBytes: "Logo ‘{subject}’: {a} B (de ODR SPI-tools houden oude logo's onder 5 kB)",
+  spih_dgFlag: "‘{subject}’ (SCId {text}): FIG 0/3 meldt geen datagroepen (DG-vlag 1), maar MOT komt in datagroepen; veel ontvangers negeren dan de hele dienst",
   spi_si: "Service-informatie (SI)",
   spi_pi: "Programma-informatie (PI)",
   spi_old_guide: "Een oude gids: het laatste programma is meer dan een dag geleden.",

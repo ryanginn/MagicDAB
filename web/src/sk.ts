@@ -33,6 +33,7 @@ export const sk = {
   spih_pngAlpha: "Logo „{subject}“: PNG s alfa kanálom",
   spih_pngIccp: "Logo „{subject}“: PNG s profilom ICC",
   spih_logoBytes: "Logo „{subject}“: {a} B (nástroje ODR SPI držia staršie logá pod 5 kB)",
+  spih_dgFlag: "„{subject}“ (SCId {text}): FIG 0/3 hlási žiadne dátové skupiny (príznak DG 1), ale MOT ide v dátových skupinách; mnoho prijímačov potom celú službu ignoruje",
   spi_si: "Informácie o službách (SI)",
   spi_pi: "Informácie o reláciách (PI)",
   spi_old_guide: "Starý program: jeho posledná relácia bola pred viac ako dňom.",

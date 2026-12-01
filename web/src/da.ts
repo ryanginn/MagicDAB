@@ -33,6 +33,7 @@ export const da = {
   spih_pngAlpha: "Logo »{subject}«: PNG med alfakanal",
   spih_pngIccp: "Logo »{subject}«: PNG med ICC-profil",
   spih_logoBytes: "Logo »{subject}«: {a} B (ODR SPI-værktøjerne holder ældre logoer under 5 kB)",
+  spih_dgFlag: "»{subject}« (SCId {text}): FIG 0/3 angiver ingen datagrupper (DG-flag 1), men MOT sendes i datagrupper; mange modtagere ignorerer så hele tjenesten",
   spi_si: "Tjenesteinformation (SI)",
   spi_pi: "Programinformation (PI)",
   spi_old_guide: "En gammel guide: dens sidste program var for mere end en dag siden.",

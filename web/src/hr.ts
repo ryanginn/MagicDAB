@@ -33,6 +33,7 @@ export const hr = {
   spih_pngAlpha: "Logo „{subject}”: PNG s alfa kanalom",
   spih_pngIccp: "Logo „{subject}”: PNG s ICC profilom",
   spih_logoBytes: "Logo „{subject}”: {a} B (ODR SPI alati drže stare logotipe ispod 5 kB)",
+  spih_dgFlag: "„{subject}” (SCId {text}): FIG 0/3 javlja da nema podatkovnih grupa (DG zastavica 1), a MOT ide u podatkovnim grupama; mnogi prijamnici tada ignoriraju cijelu uslugu",
   spi_si: "Informacije o uslugama (SI)",
   spi_pi: "Informacije o programu (PI)",
   spi_old_guide: "Stari vodič: njegova zadnja emisija bila je prije više od jednog dana.",
