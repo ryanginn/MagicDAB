@@ -450,6 +450,8 @@ export const sv = {
   webhook_invalid: "Inte en Discord-webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Inte en seriell port eller en ljudenhet för tunern",
   settings_saved: "Inställningar sparade",
+  server_locked: "Servern låst",
+  server_unlocked: "Servern upplåst",
   txdb_invalid: "Filen känns inte igen som en sändarlista",
   general: "Allmänt",
   receiver: "Mottagare",

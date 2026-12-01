@@ -450,6 +450,8 @@ export const bg = {
   webhook_invalid: "Не е Discord webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Не е сериен порт или звуково устройство на тунера",
   settings_saved: "Настройките са запазени",
+  server_locked: "Сървърът е заключен",
+  server_unlocked: "Сървърът е отключен",
   txdb_invalid: "Файлът не е разпознат като списък с предаватели",
   general: "Общи",
   receiver: "Приемник",

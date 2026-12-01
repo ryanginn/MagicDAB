@@ -438,6 +438,8 @@ export const de = {
   webhook_invalid: "Kein gültiger Discord-Webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Kein serieller Anschluss und kein Audiogerät des Tuners",
   settings_saved: "Einstellungen gespeichert",
+  server_locked: "Server gesperrt",
+  server_unlocked: "Server entsperrt",
   txdb_invalid: "Datei wurde nicht als Senderliste erkannt",
   general: "Allgemein",
   receiver: "Empfänger",

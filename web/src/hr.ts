@@ -450,6 +450,8 @@ export const hr = {
   webhook_invalid: "Nije Discord webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Nije serijski port ni zvučni uređaj tunera",
   settings_saved: "Postavke spremljene",
+  server_locked: "Poslužitelj zaključan",
+  server_unlocked: "Poslužitelj otključan",
   txdb_invalid: "Datoteka nije prepoznata kao popis odašiljača",
   general: "Općenito",
   receiver: "Prijamnik",

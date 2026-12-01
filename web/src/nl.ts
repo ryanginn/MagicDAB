@@ -450,6 +450,8 @@ export const nl = {
   webhook_invalid: "Geen Discord-webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Geen seriële poort of geluidsapparaat van de tuner",
   settings_saved: "Instellingen opgeslagen",
+  server_locked: "Server vergrendeld",
+  server_unlocked: "Server ontgrendeld",
   txdb_invalid: "Bestand niet herkend als zenderlijst",
   general: "Algemeen",
   receiver: "Ontvanger",

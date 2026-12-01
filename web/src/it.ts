@@ -450,6 +450,8 @@ export const it = {
   webhook_invalid: "Non è un webhook di Discord (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Non è una porta seriale né una scheda audio del sintonizzatore",
   settings_saved: "Impostazioni salvate",
+  server_locked: "Server bloccato",
+  server_unlocked: "Server sbloccato",
   txdb_invalid: "File non riconosciuto come lista di trasmettitori",
   general: "Generale",
   receiver: "Ricevitore",

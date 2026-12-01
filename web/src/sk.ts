@@ -450,6 +450,8 @@ export const sk = {
   webhook_invalid: "Nie je to webhook Discordu (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Nie je to sériový port ani zvukové zariadenie tunera",
   settings_saved: "Nastavenia uložené",
+  server_locked: "Server zamknutý",
+  server_unlocked: "Server odomknutý",
   txdb_invalid: "Súbor nebol rozpoznaný ako zoznam vysielačov",
   general: "Všeobecné",
   receiver: "Prijímač",

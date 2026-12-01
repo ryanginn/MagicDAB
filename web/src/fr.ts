@@ -450,6 +450,8 @@ export const fr = {
   webhook_invalid: "Pas un webhook Discord (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Ni un port série ni un périphérique audio du tuner",
   settings_saved: "Réglages enregistrés",
+  server_locked: "Serveur verrouillé",
+  server_unlocked: "Serveur déverrouillé",
   txdb_invalid: "Fichier non reconnu comme liste d'émetteurs",
   general: "Général",
   receiver: "Récepteur",

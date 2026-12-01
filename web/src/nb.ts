@@ -450,6 +450,8 @@ export const nb = {
   webhook_invalid: "Ikke en Discord-webhook (https://discord.com/api/webhooks/...)",
   fm_device_refused: "Ikke en seriell port eller en lydenhet for tuneren",
   settings_saved: "Innstillinger lagret",
+  server_locked: "Server låst",
+  server_unlocked: "Server låst opp",
   txdb_invalid: "Filen ble ikke gjenkjent som en senderliste",
   general: "Generelt",
   receiver: "Mottaker",

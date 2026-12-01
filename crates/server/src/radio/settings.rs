@@ -424,6 +424,13 @@ impl Radio {
         }
         self.broadcast_state();
         self.broadcast_update();
-        self.notice(client, "info", "settings_saved");
+        // (the lock of the bottom bar says what it did)
+        let lock_only = s.as_object().is_some_and(|o| o.len() == 1);
+        let message = match s.get("tunerLocked").and_then(|v| v.as_bool()) {
+            Some(true) if lock_only => "server_locked",
+            Some(false) if lock_only => "server_unlocked",
+            _ => "settings_saved",
+        };
+        self.notice(client, "info", message);
     }
 }
