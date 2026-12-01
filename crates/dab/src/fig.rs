@@ -37,6 +37,27 @@ const MIN_AGE: u64 = 1250;
 /// ...or this many while the interval is based on few sightings.
 const AGE_UNKNOWN: u64 = 3 * MIN_AGE;
 
+/// Linking (FIG 0/6), frequency information (FIG 0/21) and services in other
+/// ensembles (FIG 0/24) no longer repeated for this many good FIBs (15 minutes
+/// of error-free FIC) are gone. The slowest multiplexes send the whole of it
+/// every 2 minutes (rate E, the default of ODR-DabMux: 119.8 s measured),
+/// others every few seconds.
+const LINKING_AGE: u64 = 15 * 60 * 125;
+
+/// The parts of the linking information, each with the time it was last seen.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Linked {
+    /// A FIG 0/6 set (LSN, OE, hard, international) and one id of it (kind, ECC, id).
+    Set(u16, bool, bool, bool),
+    Id(u16, bool, bool, bool, u8, Option<u8>, u32),
+    /// A FIG 0/21 entry (region, OE, id, R&M) and one frequency of it (kHz).
+    Fi(u16, bool, u32, u8),
+    Freq(u16, bool, u32, u8, u32),
+    /// A FIG 0/24 service and one other ensemble of it.
+    Oe(u32),
+    OeEid(u32, u16),
+}
+
 /// Sightings of the FIG 0/1 or 0/2 entry of a sub-channel or service, counted in
 /// good FIBs. That clock only advances with received FIC data, and the mean
 /// interval between sightings measured with it does not depend on the FIB error
@@ -113,6 +134,8 @@ pub struct FigParser {
     /// one of each was last seen.
     pty_static: HashSet<u32>,
     pty_now_seen: HashMap<u32, u64>,
+    /// When each part of the linking information was last seen.
+    linked_seen: HashMap<Linked, u64>,
 }
 
 fn u16be(d: &[u8], i: usize) -> u16 {
@@ -205,6 +228,42 @@ impl FigParser {
         self.svc_seen.retain(|sid, s| services.contains_key(sid) || !s.expired(now));
         let subchannels = &self.ensemble.subchannels;
         self.subch_seen.retain(|id, s| subchannels.contains_key(id) || !s.expired(now));
+        self.expire_linking();
+    }
+
+    /// Drop the linking information no longer repeated (`LINKING_AGE`).
+    fn expire_linking(&mut self) {
+        let now = self.fibs;
+        let seen = &self.linked_seen;
+        let old = |k: Linked| seen.get(&k).is_some_and(|&at| now.saturating_sub(at) > LINKING_AGE);
+        let e = &mut self.ensemble;
+        let size = |e: &Ensemble| {
+            (
+                e.linkage.iter().map(|l| 1 + l.ids.len()).sum::<usize>(),
+                e.frequency_info.iter().map(|f| 1 + f.frequencies.len()).sum::<usize>(),
+                e.oe_services.iter().map(|o| 1 + o.eids.len()).sum::<usize>(),
+            )
+        };
+        let before = size(e);
+        e.linkage.retain_mut(|l| {
+            let (lsn, oe, hard, ils) = (l.lsn, l.oe, l.hard, l.international);
+            l.ids.retain(|i| !old(Linked::Id(lsn, oe, hard, ils, i.kind, i.ecc, i.id)));
+            !old(Linked::Set(lsn, oe, hard, ils))
+        });
+        e.frequency_info.retain_mut(|f| {
+            let (region, oe, id, rm) = (f.region_id, f.oe, f.id, f.rm);
+            f.frequencies.retain(|x| !old(Linked::Freq(region, oe, id, rm, x.khz)));
+            !old(Linked::Fi(region, oe, id, rm))
+        });
+        e.oe_services.retain_mut(|o| {
+            let sid = o.sid;
+            o.eids.retain(|&eid| !old(Linked::OeEid(sid, eid)));
+            !old(Linked::Oe(sid))
+        });
+        if size(e) != before {
+            self.changed();
+        }
+        self.linked_seen.retain(|_, at| now.saturating_sub(*at) <= LINKING_AGE);
     }
 
     /// Parse one FIB (30 bytes of FIG data).
@@ -584,6 +643,12 @@ impl FigParser {
             }
             let list = &mut self.ensemble.linkage;
             let pos = list.iter().position(|l| l.lsn == lsn && l.oe == oe && l.hard == sh && l.international == ils);
+            if id_list || pos.is_some() {
+                self.linked_seen.insert(Linked::Set(lsn, oe, sh, ils), self.fibs);
+            }
+            for id in &ids {
+                self.linked_seen.insert(Linked::Id(lsn, oe, sh, ils, id.kind, id.ecc, id.id), self.fibs);
+            }
             let mut changed = false;
             match pos {
                 Some(p) => {
@@ -950,6 +1015,10 @@ impl FigParser {
                     _ => {}
                 }
                 i = fend;
+                self.linked_seen.insert(Linked::Fi(region_id, oe, id, rm), self.fibs);
+                for f in &freqs {
+                    self.linked_seen.insert(Linked::Freq(region_id, oe, id, rm, f.khz), self.fibs);
+                }
                 let list = &mut self.ensemble.frequency_info;
                 let pos = list.iter().position(|f| f.id == id && f.rm == rm && f.oe == oe && f.region_id == region_id);
                 let mut changed = false;
@@ -1000,6 +1069,10 @@ impl FigParser {
                 }
                 eids.push(u16be(d, i));
                 i += 2;
+            }
+            self.linked_seen.insert(Linked::Oe(sid), self.fibs);
+            for &e in &eids {
+                self.linked_seen.insert(Linked::OeEid(sid, e), self.fibs);
             }
             let list = &mut self.ensemble.oe_services;
             let mut changed = false;
@@ -1301,8 +1374,37 @@ mod tests {
         assert_eq!(new.key_sid, Some(0x5001));
         let ids: Vec<(u8, Option<u8>, u32)> = new.ids.iter().map(|i| (i.kind, i.ecc, i.id)).collect();
         assert_eq!(ids, vec![(1, Some(0xE0), 0x5001), (0, Some(0xE1), 0x5002)]);
-        // (the old set is no longer sent but stays: nothing ages it out)
+        // (the old set is no longer sent but stays until it ages out)
         assert!(p.ensemble.linkage.iter().any(|l| !l.international));
+    }
+
+    /// Linking, frequencies and other ensembles no longer sent go after
+    /// `LINKING_AGE` good FIBs; what is still repeated stays.
+    #[test]
+    fn linking_no_longer_sent_ages_out() {
+        let mut p = FigParser::new();
+        let link = vec![0x08, 0x06, 0xE1, 0x23, 0x22, 0x50, 0x01, 0x50, 0x01];
+        // FM 107.6 and 89.1 of PI 5001, then 107.6 alone
+        let fi_two = vec![0x08, 0x15, 0x00, 0x05, 0x50, 0x01, 0x82, 0xC9, 0x10];
+        let fi_one = vec![0x07, 0x15, 0x00, 0x04, 0x50, 0x01, 0x81, 0xC9];
+        let oe = vec![0x06, 0x18, 0x50, 0x01, 0x01, 0xE2, 0x22];
+        p.parse_fib(&fib(&[fig0_0(), link, fi_two]));
+        p.parse_fib(&fib(&[fig0_0(), oe]));
+        let khz = |p: &FigParser| p.ensemble.frequency_info.iter().flat_map(|f| f.frequencies.iter().map(|x| x.khz)).collect::<Vec<_>>();
+        assert_eq!(khz(&p), [89_100, 107_600]);
+        let (empty, one) = (fib(&[fig0_0()]), fib(&[fig0_0(), fi_one]));
+        // (the frequency information repeated every 4 s, nothing else)
+        for n in 0..LINKING_AGE / 2 {
+            p.parse_fib(if n % 500 == 0 { &one } else { &empty });
+        }
+        assert_eq!((p.ensemble.linkage.len(), p.ensemble.oe_services.len(), khz(&p).len()), (1, 1, 2));
+        let rev = p.revision;
+        for n in 0..LINKING_AGE / 2 + 128 {
+            p.parse_fib(if n % 500 == 0 { &one } else { &empty });
+        }
+        assert!(p.ensemble.linkage.is_empty() && p.ensemble.oe_services.is_empty());
+        assert_eq!(khz(&p), [107_600]);
+        assert!(p.revision > rev);
     }
 
     #[test]
