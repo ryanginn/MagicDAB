@@ -552,8 +552,14 @@ impl ChangeTracker {
                             self.pending_labels.remove(&pkey);
                         }
                         diff("codec", o.codec.clone(), s.codec.clone());
-                        diff("bitrate", format!("{} kbps", o.bitrate), format!("{} kbps", s.bitrate));
-                        diff("protection", o.protection.clone(), s.protection.clone());
+                        // (a sub-channel not known before, as a packet service first heard
+                        // before its FIG 0/3, is learnt now: "0 kbps -> 16 kbps" is no change)
+                        if o.bitrate != 0 {
+                            diff("bitrate", format!("{} kbps", o.bitrate), format!("{} kbps", s.bitrate));
+                        }
+                        if !o.protection.is_empty() {
+                            diff("protection", o.protection.clone(), s.protection.clone());
+                        }
                         // PTY (FIG 0/17) and applications (FIG 0/13) may simply not have
                         // arrived yet: a missing value counts only after a long observation.
                         // A dynamic PTY is followed silently, other changes once they lasted.
@@ -1839,6 +1845,34 @@ mod tests {
         age(&mut t);
         assert!(t.observe("11B", &waiting, true, &[], &mute).is_none());
         assert!(t.observe("11B", &full, true, &[], &mute).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_packet_service_first_heard_without_its_sub_channel_learns_it() {
+        let (mut t, dir) = tracker();
+        let mute = crate::config::NotifyMute::default();
+        let mut full = ensemble(4);
+        let epg = &mut full.services.get_mut(&0x7C43).unwrap().components[0];
+        epg.tmid = 3;
+        epg.ctype = 60;
+        // the first reception ended before FIG 0/3: the EPG without its sub-channel
+        let mut waiting = full.clone();
+        waiting.services.get_mut(&0x7C43).unwrap().components[0].subch_id = None;
+        t.observe("11B", &waiting, true, &[], &mute);
+        assert!(t.observe("11B", &full, true, &[], &mute).is_none());
+        age(&mut t);
+        assert!(t.observe("11B", &full, true, &[], &mute).is_none());
+        let epg = &t.snapshots["11B:6A1E"].services["7C43"];
+        assert_eq!((epg.bitrate, epg.protection.as_str(), epg.subch), (48, "EEP 2-A", Some(4)));
+        // a real change of it afterwards is one
+        let mut more = full.clone();
+        more.subchannels.get_mut(&4).unwrap().bitrate = 64;
+        assert!(t.observe("11B", &more, true, &[], &mute).is_none());
+        age(&mut t);
+        let ev = t.observe("11B", &more, true, &[], &mute).expect("a change");
+        let rate = ev.changes.iter().find(|c| c.kind == "bitrate").expect("the bitrate");
+        assert_eq!((rate.from.as_deref(), rate.to.as_deref()), (Some("48 kbps"), Some("64 kbps")));
         let _ = std::fs::remove_dir_all(dir);
     }
 
