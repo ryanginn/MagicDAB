@@ -581,7 +581,7 @@ export const de = {
   close_ask: "Nachfragen",
   start_hidden: "Beim Start im Infobereich ausblenden",
   no_index: "Von Suchmaschinen ausschließen (noindex, nofollow; Google und andere Crawler blockieren)",
-  set_chat_enabled: "Chat für Zuhörer (kompatibel mit FM-DX-Webserver)",
+  set_chat_enabled: "Chat für Zuhörer",
   peak: "Spitzenwert",
   source_code: "Quellcode",
   source_url: "Quellcode-Adresse (AGPL: wird allen Benutzern angezeigt)",

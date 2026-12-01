@@ -593,7 +593,7 @@ export const fr = {
   close_ask: "demander",
   start_hidden: "Démarrer masqué dans la zone de notification",
   no_index: "Masquer des moteurs de recherche (noindex, nofollow, Google et autres robots bloqués)",
-  set_chat_enabled: "Chat des auditeurs (compatible FM-DX-Webserver)",
+  set_chat_enabled: "Chat des auditeurs",
   peak: "crête",
   source_code: "Code source",
   source_url: "Adresse du code source (AGPL : affichée à tous les utilisateurs)",

@@ -593,7 +593,7 @@ export const sv = {
   close_ask: "fråga",
   start_hidden: "Starta dold i meddelandefältet",
   no_index: "Dölj för sökmotorer (noindex, nofollow, Google och andra sökrobotar blockerade)",
-  set_chat_enabled: "Lyssnarnas chatt (kompatibel med FM-DX-Webserver)",
+  set_chat_enabled: "Lyssnarnas chatt",
   peak: "topp",
   source_code: "Källkod",
   source_url: "Källkodens adress (AGPL: visas för alla användare)",

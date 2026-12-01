@@ -593,7 +593,7 @@ export const sk = {
   close_ask: "opýtať sa",
   start_hidden: "Spúšťať skryto v oblasti oznámení",
   no_index: "Skryť pred vyhľadávačmi (noindex, nofollow, Google a ďalšie roboty blokované)",
-  set_chat_enabled: "Chat poslucháčov (kompatibilný s FM-DX-Webserver)",
+  set_chat_enabled: "Chat poslucháčov",
   peak: "špička",
   source_code: "Zdrojový kód",
   source_url: "Adresa zdrojového kódu (AGPL: zobrazená všetkým používateľom)",

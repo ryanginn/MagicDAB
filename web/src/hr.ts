@@ -593,7 +593,7 @@ export const hr = {
   close_ask: "pitaj",
   start_hidden: "Pokreni skriveno u području obavijesti",
   no_index: "Sakrij od tražilica (noindex, nofollow, Google i ostali roboti blokirani)",
-  set_chat_enabled: "Chat slušatelja (kompatibilan s FM-DX-Webserverom)",
+  set_chat_enabled: "Chat slušatelja",
   peak: "vršna",
   source_code: "Izvorni kod",
   source_url: "Adresa izvornog koda (AGPL: prikazana svim korisnicima)",

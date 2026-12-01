@@ -593,7 +593,7 @@ export const nb = {
   close_ask: "spør",
   start_hidden: "Start skjult i systemstatusfeltet",
   no_index: "Skjul for søkemotorer (noindex, nofollow, Google og andre søkeroboter blokkert)",
-  set_chat_enabled: "Chat for lytterne (kompatibel med FM-DX-Webserver)",
+  set_chat_enabled: "Chat for lytterne",
   peak: "topp",
   source_code: "Kildekode",
   source_url: "Adresse til kildekoden (AGPL: vises for alle brukere)",

@@ -593,7 +593,7 @@ export const it = {
   close_ask: "chiedi",
   start_hidden: "Avvia nascosto nell'area di notifica",
   no_index: "Nascondi ai motori di ricerca (noindex, nofollow, Google e altri crawler bloccati)",
-  set_chat_enabled: "Chat degli ascoltatori (compatibile con FM-DX-Webserver)",
+  set_chat_enabled: "Chat degli ascoltatori",
   peak: "picco",
   source_code: "Codice sorgente",
   source_url: "Indirizzo del codice sorgente (AGPL: mostrato a tutti gli utenti)",

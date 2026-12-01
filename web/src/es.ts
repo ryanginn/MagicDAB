@@ -593,7 +593,7 @@ export const es = {
   close_ask: "preguntar",
   start_hidden: "Iniciar oculto en la bandeja",
   no_index: "Ocultar a los buscadores (noindex, nofollow, Google y otros rastreadores bloqueados)",
-  set_chat_enabled: "Chat de los oyentes (compatible con FM-DX-Webserver)",
+  set_chat_enabled: "Chat de los oyentes",
   peak: "pico",
   source_code: "Código fuente",
   source_url: "Dirección del código fuente (AGPL: se muestra a todos los usuarios)",

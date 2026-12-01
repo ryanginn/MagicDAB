@@ -593,7 +593,7 @@ export const bg = {
   close_ask: "питай",
   start_hidden: "Стартирай скрит в областта за известия",
   no_index: "Скрий от търсачките (noindex, nofollow, Google и други роботи са блокирани)",
-  set_chat_enabled: "Чат на слушателите (съвместим с FM-DX-Webserver)",
+  set_chat_enabled: "Чат на слушателите",
   peak: "пик",
   source_code: "Изходен код",
   source_url: "Адрес на изходния код (AGPL: показва се на всички потребители)",

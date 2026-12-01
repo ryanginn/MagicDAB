@@ -593,7 +593,7 @@ export const da = {
   close_ask: "spørg",
   start_hidden: "Start skjult i meddelelsesområdet",
   no_index: "Skjul for søgemaskiner (noindex, nofollow, Google og andre crawlere blokeret)",
-  set_chat_enabled: "Lytternes chat (kompatibel med FM-DX-Webserver)",
+  set_chat_enabled: "Lytternes chat",
   peak: "top",
   source_code: "Kildekode",
   source_url: "Adresse på kildekoden (AGPL: vises for alle brugere)",

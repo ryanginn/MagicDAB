@@ -593,7 +593,7 @@ export const nl = {
   close_ask: "vragen",
   start_hidden: "Verborgen in het systeemvak starten",
   no_index: "Verbergen voor zoekmachines (noindex, nofollow, Google en andere crawlers geblokkeerd)",
-  set_chat_enabled: "Chat van de luisteraars (compatibel met FM-DX-Webserver)",
+  set_chat_enabled: "Chat van de luisteraars",
   peak: "piek",
   source_code: "Broncode",
   source_url: "Adres van de broncode (AGPL: getoond aan alle gebruikers)",
