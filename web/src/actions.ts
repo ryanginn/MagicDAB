@@ -88,10 +88,11 @@ export function channelAllowed(channel: string, s = useStore.getState()) {
 }
 
 /** The channel plays on a receiver of this listener's own, the main one stays
- *  (a mapped channel while the server allows it; the admin moves the main one). */
+ *  (a mapped channel while the server allows it; the admin moves the main one,
+ *  unless there is no tuner: then the admin gets a receiver of its own too). */
 export function ownMultiplex(channel: string, s = useStore.getState()) {
   const ch = channel.toUpperCase()
-  return !!s.hello?.listenerMultiplex && !s.admin && (s.state?.mappedChannels ?? []).some((c) => c.toUpperCase() === ch)
+  return !!s.hello?.listenerMultiplex && (!s.admin || !!s.state?.noTuner) && (s.state?.mappedChannels ?? []).some((c) => c.toUpperCase() === ch)
 }
 
 /** Says why this client may not tune (to `channel`): true when it may not. */

@@ -1040,7 +1040,7 @@ export const sk = {
   set_card_maps: "Kanály zo streamov a nahrávok",
   set_no_maps: "Žiadne: každý kanál ide z tunera.",
   set_listener_mux: "Poslucháči si volia vlastný multiplex",
-  set_listener_mux_hint: "Poslucháč, ktorý vyberie jeden z týchto kanálov, dostane vlastný prijímač; hlavný prijímač, ktorý počujú ostatní, zostáva na svojom kanáli (aj keď je tuner zamknutý). Správca stále ladí ten hlavný.",
+  set_listener_mux_hint: "Poslucháč, ktorý vyberie jeden z týchto kanálov, dostane vlastný prijímač; hlavný prijímač, ktorý počujú ostatní, zostáva na svojom kanáli (aj keď je tuner zamknutý). Správca stále ladí ten hlavný, ak prijímač nemá tuner (len streamy a nahrávky): vtedy aj on dostane vlastný.",
   set_listener_mux_limit: "Vlastných multiplexov naraz",
   set_listener_mux_limit_hint: "Okrem hlavného prijímača; nahrávok najviac 2 (každá berie asi štvrtinu jadra procesora). Prijímač, ktorý nikto nepočúva, sa po minúte zatvorí.",
   set_card_fm: "FM tuner",

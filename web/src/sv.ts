@@ -1040,7 +1040,7 @@ export const sv = {
   set_card_maps: "Kanaler från strömmar och inspelningar",
   set_no_maps: "Inga: varje kanal kommer från tunern.",
   set_listener_mux: "Lyssnarna väljer sin egen multiplex",
-  set_listener_mux_hint: "En lyssnare som väljer en av de här kanalerna får en egen mottagare; huvudmottagaren, som de andra hör, stannar på sin kanal (även när tunern är låst). Administratören ställer fortfarande in huvudmottagaren.",
+  set_listener_mux_hint: "En lyssnare som väljer en av de här kanalerna får en egen mottagare; huvudmottagaren, som de andra hör, stannar på sin kanal (även när tunern är låst). Administratören ställer fortfarande in huvudmottagaren, utom utan tuner (bara strömmar och inspelningar): då får även administratören en egen.",
   set_listener_mux_limit: "Egna multiplexer samtidigt",
   set_listener_mux_limit_hint: "Utöver huvudmottagaren; inspelningar högst 2 (var och en tar ungefär en fjärdedel av en processorkärna). En mottagare som ingen lyssnar på stängs efter en minut.",
   set_card_fm: "FM-tuner",

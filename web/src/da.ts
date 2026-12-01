@@ -1040,7 +1040,7 @@ export const da = {
   set_card_maps: "Kanaler fra streams og optagelser",
   set_no_maps: "Ingen: hver kanal kommer fra tuneren.",
   set_listener_mux: "Lytterne vælger deres egen multiplex",
-  set_listener_mux_hint: "En lytter, der vælger en af disse kanaler, får sin egen modtager; hovedmodtageren, som de andre hører, bliver på sin kanal (også når tuneren er låst). Administratoren stiller stadig hovedmodtageren ind.",
+  set_listener_mux_hint: "En lytter, der vælger en af disse kanaler, får sin egen modtager; hovedmodtageren, som de andre hører, bliver på sin kanal (også når tuneren er låst). Administratoren stiller stadig hovedmodtageren ind, undtagen uden tuner (kun streams og optagelser): så får administratoren også sin egen.",
   set_listener_mux_limit: "Egne multiplexer på én gang",
   set_listener_mux_limit_hint: "Ud over hovedmodtageren; optagelser højst 2 (hver bruger omkring en fjerdedel af en processorkerne). En modtager, som ingen lytter til, lukkes efter et minut.",
   set_card_fm: "FM-tuner",

@@ -1040,7 +1040,7 @@ export const it = {
   set_card_maps: "Canali da stream e registrazioni",
   set_no_maps: "Nessuno: ogni canale viene dal sintonizzatore.",
   set_listener_mux: "Gli ascoltatori scelgono il proprio multiplex",
-  set_listener_mux_hint: "Un ascoltatore che sceglie uno di questi canali riceve un ricevitore tutto suo; il ricevitore principale, che sentono gli altri, resta sul suo canale (anche con il sintonizzatore bloccato). L'amministratore sintonizza sempre quello principale.",
+  set_listener_mux_hint: "Un ascoltatore che sceglie uno di questi canali riceve un ricevitore tutto suo; il ricevitore principale, che sentono gli altri, resta sul suo canale (anche con il sintonizzatore bloccato). L'amministratore sintonizza sempre quello principale, tranne senza sintonizzatore (solo stream e registrazioni): allora riceve anche lui un ricevitore suo.",
   set_listener_mux_limit: "Multiplex propri insieme",
   set_listener_mux_limit_hint: "Oltre al ricevitore principale; registrazioni al massimo 2 (ognuna usa circa un quarto di un core del processore). Un ricevitore che nessuno ascolta si chiude dopo un minuto.",
   set_card_fm: "Sintonizzatore FM",

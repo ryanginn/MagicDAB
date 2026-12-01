@@ -283,7 +283,7 @@ impl Radio {
         }
     }
 
-    fn has_tuner(&self) -> bool {
+    pub(super) fn has_tuner(&self) -> bool {
         !matches!(self.settings.device, DeviceConfig::None)
     }
 

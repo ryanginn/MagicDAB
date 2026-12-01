@@ -1040,7 +1040,7 @@ export const hr = {
   set_card_maps: "Kanali iz streamova i snimki",
   set_no_maps: "Nijedan: svaki kanal dolazi s tunera.",
   set_listener_mux: "Slušatelji biraju vlastiti multipleks",
-  set_listener_mux_hint: "Slušatelj koji odabere jedan od ovih kanala dobiva vlastiti prijamnik; glavni prijamnik, koji čuju ostali, ostaje na svom kanalu (i kad je tuner zaključan). Administrator i dalje ugađa glavni.",
+  set_listener_mux_hint: "Slušatelj koji odabere jedan od ovih kanala dobiva vlastiti prijamnik; glavni prijamnik, koji čuju ostali, ostaje na svom kanalu (i kad je tuner zaključan). Administrator i dalje ugađa glavni, osim bez tunera (samo streamovi i snimke): tada i on dobiva vlastiti.",
   set_listener_mux_limit: "Vlastitih multipleksa odjednom",
   set_listener_mux_limit_hint: "Osim glavnog prijamnika; snimki najviše 2 (svaka uzima oko četvrtine jezgre procesora). Prijamnik koji nitko ne sluša zatvara se nakon minute.",
   set_card_fm: "FM tuner",

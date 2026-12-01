@@ -1040,7 +1040,7 @@ export const nl = {
   set_card_maps: "Kanalen uit streams en opnamen",
   set_no_maps: "Geen: elk kanaal komt van de tuner.",
   set_listener_mux: "Luisteraars kiezen hun eigen multiplex",
-  set_listener_mux_hint: "Een luisteraar die een van deze kanalen kiest, krijgt een eigen ontvanger; de hoofdontvanger, die de anderen horen, blijft op zijn kanaal (ook als de tuner vergrendeld is). De beheerder stemt de hoofdontvanger nog steeds af.",
+  set_listener_mux_hint: "Een luisteraar die een van deze kanalen kiest, krijgt een eigen ontvanger; de hoofdontvanger, die de anderen horen, blijft op zijn kanaal (ook als de tuner vergrendeld is). De beheerder stemt de hoofdontvanger nog steeds af, behalve zonder tuner (alleen streams en opnames): dan krijgt ook de beheerder een eigen ontvanger.",
   set_listener_mux_limit: "Eigen multiplexen tegelijk",
   set_listener_mux_limit_hint: "Naast de hoofdontvanger; hoogstens 2 opnames (elk kost ongeveer een kwart van een processorkern). Een ontvanger waar niemand naar luistert, sluit na een minuut.",
   set_card_fm: "FM-tuner",

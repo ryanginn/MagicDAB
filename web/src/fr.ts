@@ -1041,7 +1041,7 @@ export const fr = {
   set_card_maps: "Canaux depuis des flux et des enregistrements",
   set_no_maps: "Aucun : chaque canal vient du tuner.",
   set_listener_mux: "Les auditeurs choisissent leur propre multiplex",
-  set_listener_mux_hint: "Un auditeur qui choisit l'un de ces canaux obtient son propre récepteur ; le récepteur principal, que les autres entendent, reste sur son canal (même quand le tuner est verrouillé). L'admin syntonise toujours le principal.",
+  set_listener_mux_hint: "Un auditeur qui choisit l'un de ces canaux obtient son propre récepteur ; le récepteur principal, que les autres entendent, reste sur son canal (même quand le tuner est verrouillé). L'admin syntonise toujours le principal, sauf sans tuner (flux et enregistrements seulement) : il obtient alors lui aussi son propre récepteur.",
   set_listener_mux_limit: "Multiplex propres simultanés",
   set_listener_mux_limit_hint: "En plus du récepteur principal ; 2 enregistrements au maximum (chacun prend environ un quart d'un cœur de processeur). Un récepteur que personne n'écoute se ferme au bout d'une minute.",
   set_card_fm: "Tuner FM",

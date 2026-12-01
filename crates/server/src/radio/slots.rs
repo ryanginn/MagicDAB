@@ -440,9 +440,13 @@ impl Radio {
     }
 
     /// A tune of `client` to `channel` goes to a receiver of the listener's
-    /// own: listeners (the admin moves the main one), mapped channels.
+    /// own: listeners (the admin moves the main one, unless there is no tuner
+    /// to move: then each tab of the admin hears its own multiplex, and the
+    /// main receiver moves by the REST API), mapped channels.
     pub(super) fn own_multiplex(&self, client: u64, channel: &str) -> bool {
-        self.own_multiplex_on() && !self.hub.is_admin(client) && self.mapped_channels().iter().any(|c| c.eq_ignore_ascii_case(channel))
+        self.own_multiplex_on()
+            && (!self.hub.is_admin(client) || !self.has_tuner())
+            && self.mapped_channels().iter().any(|c| c.eq_ignore_ascii_case(channel))
     }
 
     /// The side slot a client listens to (none: the main receiver).

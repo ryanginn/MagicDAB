@@ -1026,7 +1026,7 @@ export const de = {
   set_card_maps: "Kanäle aus Datenströmen und Aufzeichnungen",
   set_no_maps: "Keine: Alle Kanäle kommen vom Tuner.",
   set_listener_mux: "Zuhörer wählen ihren eigenen Multiplex",
-  set_listener_mux_hint: "Wer einen dieser Kanäle auswählt, erhält einen eigenen Empfänger. Der Haupempfänger, den die anderen hören, bleibt auf seinem Kanal (auch bei gesperrtem Tuner). Der Administrator kann den Haupempfänger weiterhin abstimmen.",
+  set_listener_mux_hint: "Wer einen dieser Kanäle auswählt, erhält einen eigenen Empfänger. Der Haupempfänger, den die anderen hören, bleibt auf seinem Kanal (auch bei gesperrtem Tuner). Der Administrator kann den Hauptempfänger weiterhin abstimmen, außer ohne Tuner (nur Streams und Aufnahmen): dann bekommt auch er einen eigenen.",
   set_listener_mux_limit: "Eigene Multiplexe gleichzeitig",
   set_listener_mux_limit_hint: "Zusätzlich zum Haupempfänger; höchstens 2 Aufzeichnungen (jede benötigt etwa ein Viertel eines CPU-Kerns). Ein Empfänger, dem niemand zuhört, wird nach einer Minute abgeschaltet.",
   set_card_fm: "UKW-Tuner",
