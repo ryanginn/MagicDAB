@@ -572,6 +572,7 @@ impl SpiStore {
                 let scope = format!("{} ({:06X})", ens.label.as_ref().map(|l| l.text.as_str()).unwrap_or(""), ueid);
                 let name =
                     if object.content_name.is_empty() { format!("transport {}", object.transport_id) } else { object.content_name.clone() };
+                self.forget_gone_docs(ueid, &object.directory_names, &doc.name, &name);
                 self.add_doc("SPI", &format!("spi:{ueid:06X}:{name}"), &doc.name, &name, &scope, object.body.len(), &xml);
                 if doc.name == "epg" {
                     let scope = object.param(0x27).and_then(|d| String::from_utf8(d.to_vec()).ok());
@@ -722,6 +723,29 @@ impl SpiStore {
             if kind == "epg" { "programmes" } else { "services" },
             size / 1024
         );
+    }
+
+    /// Documents of a multiplex its carousel no longer carries (renamed by the
+    /// multiplexer, or gone): out of the list, not shown next to the new ones.
+    /// Without a MOT directory to tell, only a second service information.
+    fn forget_gone_docs(&mut self, ueid: u32, directory: &[String], kind: &str, name: &str) {
+        let of_this = format!("({ueid:06X})");
+        let dir = self.dir.parent().unwrap_or(&self.dir).join("spi");
+        let before = self.index.docs.len();
+        self.index.docs.retain(|d| {
+            let gone = d.source == "SPI"
+                && d.scope.ends_with(&of_this)
+                && d.url != name
+                && if directory.is_empty() { kind == "serviceInformation" && d.kind == kind } else { !directory.contains(&d.url) };
+            if gone {
+                let _ = std::fs::remove_file(dir.join(format!("{}.xml", d.id)));
+            }
+            !gone
+        });
+        if self.index.docs.len() != before {
+            self.docs_dirty = true;
+            self.index_changed();
+        }
     }
 
     pub fn docs_json(&self) -> Value {
@@ -917,6 +941,34 @@ mod tests {
         assert!(!s.drop_unlisted_logos(0xE1, 0x1234, &[logo_ref("/logo128.png")]));
         assert!(s.drop_unlisted_logos(0xE1, 0x1234, &[logo_ref("/logo600.png")]));
         assert!(s.index.logos.is_empty() && !file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn documents_no_longer_in_the_carousel_are_gone() {
+        let dir = std::env::temp_dir().join(format!("magicdab-spi-docs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = SpiStore::load(&dir);
+        let si = "<serviceInformation><service></service></serviceInformation>";
+        let add = |s: &mut SpiStore, ueid: u32, kind: &str, name: &str, xml: &str| {
+            s.add_doc("SPI", &format!("spi:{ueid:06X}:{name}"), kind, name, &format!("Mux ({ueid:06X})"), xml.len(), xml)
+        };
+        add(&mut s, 0xE01234, "serviceInformation", "SI", si);
+        add(&mut s, 0xE01234, "epg", "20261130_PI.xml", "<epg/>");
+        add(&mut s, 0xE05678, "serviceInformation", "SI", si);
+        let names = |s: &SpiStore| {
+            let mut v: Vec<String> = s.index.docs.iter().map(|d| format!("{}:{}", &d.scope[5..11], d.url)).collect();
+            v.sort();
+            v
+        };
+        // the multiplexer renamed its service information and dropped yesterday's guide
+        s.forget_gone_docs(0xE01234, &["SI.xml".into(), "logo.png".into()], "serviceInformation", "SI.xml");
+        add(&mut s, 0xE01234, "serviceInformation", "SI.xml", si);
+        assert_eq!(names(&s), ["E01234:SI.xml", "E05678:SI"]);
+        // no directory: a second service information goes, a guide stays
+        add(&mut s, 0xE05678, "epg", "PI", "<epg/>");
+        s.forget_gone_docs(0xE05678, &[], "serviceInformation", "transport 7");
+        assert_eq!(names(&s), ["E01234:SI.xml", "E05678:PI"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
