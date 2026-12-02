@@ -7,7 +7,7 @@
 use crate::audio::{AudioDecoder, AudioFormat, AudioStats, ServiceEvent};
 use crate::consts::{CIFS_PER_FRAME, CIF_BITS};
 use crate::dls::DynamicLabel;
-use crate::ensemble::{DabTime, Ensemble};
+use crate::ensemble::{DabTime, Ensemble, Subchannel};
 use crate::etirec::EtiRecorder;
 use crate::fic::FicDecoder;
 use crate::fig::FigParser;
@@ -359,6 +359,13 @@ impl SampleSource for QueueSource {
 }
 
 // ---------------------------------------------------------------------------
+
+/// The decoder of a service is still right for it: the same sub-channel, and the same
+/// codec. A station switching between MP2 and DAB+ keeps its sub-channel (same size and
+/// protection), and an MP2 decoder fed DAB+ superframes plays nothing, PAD included.
+fn fits(s: &ActiveService, subch_id: u8, sc: &Subchannel, dabplus: bool) -> bool {
+    s.subch_id == subch_id && s.subch.as_ref().is_some_and(|d| d.subch == *sc) && s.audio.as_ref().is_none_or(|a| a.is_dabplus() == dabplus)
+}
 
 struct ActiveService {
     key: ServiceKey,
@@ -822,7 +829,7 @@ impl Core {
             let dabplus = comp.is_dabplus();
             let existing = self.services.iter_mut().find(|s| s.key == key);
             let needs_new = match &existing {
-                Some(s) => s.subch.as_ref().map(|d| d.subch != *sc).unwrap_or(true) || s.subch_id != subch_id,
+                Some(s) => !fits(s, subch_id, sc, dabplus),
                 None => true,
             };
             if !needs_new {
@@ -833,10 +840,7 @@ impl Core {
             // (a new decoder waits for 16 frames of time interleaving and the
             // start of a superframe, about half a second)
             if existing.is_none() {
-                let warm = self
-                    .background
-                    .iter()
-                    .position(|b| b.key == key && b.subch_id == subch_id && b.subch.as_ref().is_some_and(|d| d.subch == *sc));
+                let warm = self.background.iter().position(|b| b.key == key && fits(b, subch_id, sc, dabplus));
                 if let Some(p) = warm {
                     let mut s = self.background.remove(p);
                     if let Some(a) = s.audio.as_mut() {
@@ -906,19 +910,16 @@ impl Core {
             }
             let Some(subch_id) = comp.subch_id else { continue };
             let Some(sc) = ens.subchannels.get(&subch_id) else { continue };
+            let dabplus = comp.is_dabplus();
             let existing = self.background.iter().position(|b| b.key == key);
             if let Some(p) = existing {
-                let same = self.background[p].subch.as_ref().map(|d| d.subch == *sc).unwrap_or(false);
-                if same {
+                if fits(&self.background[p], subch_id, sc, dabplus) {
                     continue;
                 }
                 self.background.remove(p);
             }
             // a station just left: its decoder goes on in the background
-            let released = self
-                .released
-                .iter()
-                .position(|r| r.key == key && r.subch_id == subch_id && r.subch.as_ref().is_some_and(|d| d.subch == *sc));
+            let released = self.released.iter().position(|r| r.key == key && fits(r, subch_id, sc, dabplus));
             if let Some(p) = released {
                 let mut s = self.released.remove(p);
                 if let Some(a) = s.audio.as_mut() {
@@ -928,7 +929,7 @@ impl Core {
                 self.background.push(s);
                 continue;
             }
-            let mut audio = AudioDecoder::new(comp.is_dabplus(), sc.bitrate);
+            let mut audio = AudioDecoder::new(dabplus, sc.bitrate);
             audio.pad_only = true;
             for ua in &comp.user_apps {
                 if let Some(t) = ua.xpad_app_type {
@@ -1527,5 +1528,49 @@ impl Drop for ReceiverHandle {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::puncture::Protection;
+
+    fn subchannel(id: u8, bitrate: u16) -> Subchannel {
+        let size = bitrate * 3 / 4;
+        Subchannel {
+            id,
+            start: 0,
+            size,
+            protection: Protection::Eep { option: 0, level: 3 },
+            bitrate,
+            protection_label: String::new(),
+            code_rate: String::new(),
+            fec_scheme: 0,
+        }
+    }
+
+    fn active(sc: &Subchannel, dabplus: bool) -> ActiveService {
+        ActiveService {
+            key: ServiceKey { sid: 0x1111, scids: 0 },
+            subch_id: sc.id,
+            subch: SubchannelDecoder::new(sc),
+            audio: Some(AudioDecoder::new(dabplus, sc.bitrate)),
+            bitrate: sc.bitrate,
+            last_stats: Instant::now(),
+            xpad_progress: Vec::new(),
+        }
+    }
+
+    /// A station that switches between MP2 and DAB+ keeps its sub-channel: its decoder is
+    /// made anew all the same (an MP2 decoder plays nothing of DAB+ superframes, nor PAD).
+    #[test]
+    fn a_decoder_fits_its_sub_channel_and_its_codec() {
+        let sc = subchannel(1, 96);
+        let s = active(&sc, false);
+        assert!(fits(&s, 1, &sc, false));
+        assert!(!fits(&s, 1, &sc, true));
+        assert!(!fits(&s, 2, &subchannel(2, 96), false));
+        assert!(!fits(&s, 1, &subchannel(1, 128), false));
     }
 }

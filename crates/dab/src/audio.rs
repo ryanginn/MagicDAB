@@ -210,6 +210,11 @@ const MP2_BITRATES_V1: [u32; 15] = [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 19
 const MP2_BITRATES_V2: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 
 impl AudioDecoder {
+    /// DAB+ (AAC in superframes) or DAB (MP2).
+    pub fn is_dabplus(&self) -> bool {
+        matches!(self.kind, Kind::DabPlus { .. })
+    }
+
     pub fn new(dabplus: bool, bitrate: u16) -> Self {
         let kind = if dabplus {
             Kind::DabPlus { sf: SuperframeDecoder::new(bitrate), aac: None, format: None }

@@ -441,7 +441,10 @@ impl FigParser {
                 s.components.len() == comps.len()
                     && comps
                         .iter()
-                        .all(|&(tmid, ctype, subch, scid, _, _)| s.components.iter().any(|c| same_component(c, tmid, ctype, subch, scid)))
+                        // (and the same audio type: MP2 and DAB+ in the same sub-channel are another service to decode)
+                        .all(|&(tmid, ctype, subch, scid, _, _)| {
+                            s.components.iter().any(|c| same_component(c, tmid, ctype, subch, scid) && (tmid == 3 || c.ctype == ctype))
+                        })
             });
             if same_set != Some(true) {
                 let entry = d[entry_start..i].to_vec();
@@ -1405,6 +1408,30 @@ mod tests {
         assert!(p.ensemble.linkage.is_empty() && p.ensemble.oe_services.is_empty());
         assert_eq!(khz(&p), [107_600]);
         assert!(p.revision > rev);
+    }
+
+    /// A station switching between MP2 and DAB+ in the same sub-channel (seen on an Irish
+    /// multiplex, 03.12): the new audio type is taken like any reconfiguration, when it comes
+    /// twice, and then it is the one the service has.
+    #[test]
+    fn mp2_to_dab_plus_in_the_same_subchannel() {
+        let mut p = FigParser::new();
+        let mp2 = |sid: u16, subch: u8| vec![0x06, 0x02, (sid >> 8) as u8, sid as u8, 0x01, 0x00, (subch << 2) | 0x02];
+        let old = fib(&[fig0_0(), mp2(0x1111, 1)]);
+        for _ in 0..3 {
+            p.parse_fib(&old);
+        }
+        let dabplus = |p: &FigParser| p.ensemble.services[&0x1111].components[0].is_dabplus();
+        assert!(!dabplus(&p));
+        let new = fib(&[fig0_0(), fig0_2(0x1111, 1)]);
+        p.parse_fib(&new);
+        assert!(!dabplus(&p), "once is not enough");
+        p.parse_fib(&new);
+        assert!(dabplus(&p));
+        // and back
+        p.parse_fib(&old);
+        p.parse_fib(&old);
+        assert!(!dabplus(&p));
     }
 
     #[test]
