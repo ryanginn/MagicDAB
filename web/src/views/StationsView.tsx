@@ -75,7 +75,8 @@ function bestMux(muxes: MuxRef[], current: string | null | undefined) {
   )
 }
 
-function MuxChips({ muxes, current }: { muxes: MuxRef[]; current: string | null | undefined }) {
+/** The multiplexes of a station; a tap on one plays the station from that multiplex. */
+function MuxChips({ muxes, current, onPick }: { muxes: MuxRef[]; current: string | null | undefined; onPick: (channel: string) => void }) {
   const lang = useStore((s) => s.lang)
   const now = Date.now() / 1000
   return (
@@ -83,14 +84,20 @@ function MuxChips({ muxes, current }: { muxes: MuxRef[]; current: string | null 
       {muxes.map((m) => {
         const fresh = now - m.lastSeen < FRESH
         return (
-          <span
+          <button
+            type="button"
             key={m.channel + m.eid}
             className={'mux-chip' + (m.channel === current ? ' current' : '') + (fresh ? '' : ' stale')}
             title={`${m.label}, ${fresh && m.snr ? m.snr.toFixed(1) + ' dB, ' : ''}${ageShort(m.lastSeen, lang)}`}
+            onClick={(e) => {
+              // (not the row's tap, which moves on to the next multiplex)
+              e.stopPropagation()
+              onPick(m.channel)
+            }}
           >
             {fresh && m.snr > 0 && <SignalBars level={snrLevel(m.snr)} synced />}
             {m.channel}
-          </span>
+          </button>
         )
       })}
     </span>
@@ -260,6 +267,15 @@ export function StationBrowser({ full, panel }: { full?: boolean; panel?: boolea
     if (!m) return
     selectService(st.sid, scids, m.channel)
   }
+  // a tap on one of the station's multiplexes: that one, at once
+  const playOn = (st: Station, channel: string) => {
+    if (!reachable(channel)) {
+      useStore.getState().notify('warning', 'tuner_locked')
+      return
+    }
+    if (isPlaying(st.sid, channel, st.scids ?? 0)) return
+    selectService(st.sid, st.scids ?? 0, channel)
+  }
   const stationOf = (sid: number, ecc: number | null | undefined, scids = 0) =>
     stations.find((x) => x.sid === sid && (x.scids ?? 0) === scids && (x.ecc === null || ecc == null || x.ecc === ecc))
 
@@ -277,7 +293,7 @@ export function StationBrowser({ full, panel }: { full?: boolean; panel?: boolea
         <div className="st-txt">
           <div className="st-name">{st.label}</div>
           <div className="st-sub">
-            <MuxChips muxes={st.muxes} current={current} />
+            <MuxChips muxes={st.muxes} current={current} onPick={(ch) => playOn(st, ch)} />
           </div>
         </div>
         {blocked && <Lock size={16} className="st-lock" />}
