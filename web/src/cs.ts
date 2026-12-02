@@ -134,6 +134,8 @@ export const cs = {
   show_all_stations: "Zobrazit všechny stanice ({n})",
   slide_receiving: "Příjem obrázku",
   no_stations: "Zatím žádné stanice: spusťte sken pásma",
+  mux_tune: "Naladit tento multiplex",
+  mux_empty: "Zatím žádné stanice v seznamu",
   mux_src_recording: "Nahrávka",
   no_favorites: "Zatím žádné oblíbené: klepněte na srdce vedle stanice",
   details: "Podrobnosti",

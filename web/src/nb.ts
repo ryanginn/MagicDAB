@@ -134,6 +134,8 @@ export const nb = {
   show_all_stations: "Vis alle stasjoner ({n})",
   slide_receiving: "Mottar bilde",
   no_stations: "Ingen stasjoner ennå: kjør en båndskanning",
+  mux_tune: "Still inn denne multipleksen",
+  mux_empty: "Ingen stasjoner i listen ennå",
   mux_src_recording: "Opptak",
   no_favorites: "Ingen favoritter ennå: trykk på hjertet ved en stasjon",
   details: "Detaljer",

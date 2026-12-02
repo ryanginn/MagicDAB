@@ -134,6 +134,8 @@ export const da = {
   show_all_stations: "Vis alle stationer ({n})",
   slide_receiving: "Modtager billede",
   no_stations: "Ingen stationer endnu: kør en båndscanning",
+  mux_tune: "Stil ind på denne multiplex",
+  mux_empty: "Ingen stationer på listen endnu",
   mux_src_recording: "Optagelse",
   no_favorites: "Ingen favoritter endnu: tryk på hjertet ved en station",
   details: "Detaljer",

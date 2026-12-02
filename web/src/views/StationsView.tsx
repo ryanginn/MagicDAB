@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronDown, ChevronRight, Lock, Search, X } from 'luci
 import { useStore, load, save, useChannelAllowed, fixedChannelOf } from '../store'
 import { useT } from '../i18n'
 import { Logo, FavStar, SignalBars, scrollIntoList } from '../components/common'
-import { selectService, tuningLocked } from '../actions'
+import { selectService, tune, tuningLocked } from '../actions'
 import { ageShort, componentLabel, dlsKey, fullSid, hex, secondaries } from '../util'
 import type { EnsembleEntry, SecondaryEntry, ServiceEntry } from '../types'
 
@@ -420,6 +420,18 @@ export function StationBrowser({ full, panel }: { full?: boolean; panel?: boolea
                 </div>
                 {open && (
                   <ul className="st-list nested">
+                    {/* (a multiplex without stations on the list: tuning it is the only way to learn them) */}
+                    {!e.services.length && !(e.secondary ?? []).length && (isCur ? (
+                      <li className="st-empty">{t('mux_empty')}</li>
+                    ) : (
+                      <li className={'st-row' + (locked && !admin && !ownMux(e.channel) ? ' blocked' : '')} onClick={() => tune(e.channel)}>
+                        <div className="st-txt">
+                          <div className="st-name">{t('mux_tune')}</div>
+                          <div className="st-sub hint">{t('mux_empty')}</div>
+                        </div>
+                        {locked && !admin && !ownMux(e.channel) && <Lock size={16} className="st-lock" />}
+                      </li>
+                    ))}
                     {rows.map((s) => {
                       const blocked = locked && !isCur && !admin && !ownMux(e.channel)
                       return (

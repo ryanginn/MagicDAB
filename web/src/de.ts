@@ -132,6 +132,8 @@ export const de = {
   show_all_stations: "Alle Sender anzeigen ({n})",
   slide_receiving: "Slideshow wird empfangen",
   no_stations: "Noch keine Sender: Bandscan durchführen",
+  mux_tune: "Diesen Multiplex einstellen",
+  mux_empty: "Noch keine Sender in der Liste",
   mux_src_recording: "Aufzeichnung",
   no_favorites: "Noch keine Favoriten: Herz neben einem Sender antippen",
   details: "Details",

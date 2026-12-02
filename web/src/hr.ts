@@ -134,6 +134,8 @@ export const hr = {
   show_all_stations: "Prikaži sve postaje ({n})",
   slide_receiving: "Prijam slike",
   no_stations: "Još nema postaja: pokrenite skeniranje pojasa",
+  mux_tune: "Ugodi ovaj multipleks",
+  mux_empty: "Još nema postaja na popisu",
   mux_src_recording: "Snimka",
   no_favorites: "Još nema favorita: dodirnite srce pokraj postaje",
   details: "Pojedinosti",

@@ -134,6 +134,8 @@ export const nl = {
   show_all_stations: "Alle stations tonen ({n})",
   slide_receiving: "Slide ontvangen",
   no_stations: "Nog geen stations: start een bandscan",
+  mux_tune: "Deze multiplex afstemmen",
+  mux_empty: "Nog geen stations in de lijst",
   mux_src_recording: "Opname",
   no_favorites: "Nog geen favorieten: tik op het hartje naast een station",
   details: "Details",

@@ -134,6 +134,8 @@ export const sv = {
   show_all_stations: "Visa alla stationer ({n})",
   slide_receiving: "Tar emot bild",
   no_stations: "Inga stationer ännu: kör en bandskanning",
+  mux_tune: "Ställ in den här multiplexen",
+  mux_empty: "Inga stationer i listan ännu",
   mux_src_recording: "Inspelning",
   no_favorites: "Inga favoriter ännu: tryck på hjärtat vid en station",
   details: "Detaljer",

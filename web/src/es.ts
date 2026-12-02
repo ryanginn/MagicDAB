@@ -134,6 +134,8 @@ export const es = {
   show_all_stations: "Mostrar todas las emisoras ({n})",
   slide_receiving: "Recibiendo imagen",
   no_stations: "Aún no hay emisoras: haz una exploración de la banda",
+  mux_tune: "Sintonizar este múltiplex",
+  mux_empty: "Aún no hay emisoras en la lista",
   mux_src_recording: "Grabación",
   no_favorites: "Aún no hay favoritas: toca el corazón junto a una emisora",
   details: "Detalles",
