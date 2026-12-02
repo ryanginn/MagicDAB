@@ -34,7 +34,16 @@ pub enum AgcAction {
     None,
     Up,
     Down,
+    /// Several steps down at once: the ADC clips a lot (a strong transmitter
+    /// tuned at a gain meant for a weak one), one step every half second would
+    /// leave the receiver overloaded for ten seconds and more.
+    DownBy(usize),
 }
+
+/// Share of samples at the ADC limits above which the AGC takes several steps
+/// down at once: 1 % (the level some 3 to 5 dB above full scale) two, 5 % four.
+const CLIP_TWO_STEPS: f32 = 0.01;
+const CLIP_FOUR_STEPS: f32 = 0.05;
 
 impl Default for SoftAgc {
     fn default() -> Self {
@@ -120,7 +129,11 @@ impl SoftAgc {
                 self.backoff = (self.backoff * 2).clamp(16, 480);
                 self.up_wait = self.backoff;
             }
-            return AgcAction::Down;
+            return match clip_ratio {
+                c if c > CLIP_FOUR_STEPS => AgcAction::DownBy(4),
+                c if c > CLIP_TWO_STEPS => AgcAction::DownBy(2),
+                _ => AgcAction::Down,
+            };
         }
         self.calm += 1;
         if self.calm >= 480 {
@@ -196,6 +209,7 @@ pub fn next_index(action: AgcAction, i: usize, ceiling: usize, len: usize) -> Op
     match action {
         AgcAction::Up if i < top => Some(i + 1),
         AgcAction::Down if i > 0 => Some(i - 1),
+        AgcAction::DownBy(n) if i > 0 => Some(i.saturating_sub(n)),
         _ => None,
     }
 }
@@ -232,6 +246,38 @@ mod tests {
         // two minutes: a few tries with growing waits instead of one a second
         assert!(changes <= 12, "{changes} gain changes in two minutes");
         assert!(i <= 7);
+    }
+
+    #[test]
+    fn a_strong_transmitter_brings_the_gain_down_in_seconds() {
+        // a transmitter a few km away at a gain for weak ones: clean only at
+        // index 2 and below, the ADC clipping harder the higher the gain
+        let mut agc = SoftAgc::new();
+        let mut i = 22usize;
+        let mut periods = 0;
+        while i > 2 && periods < 100 {
+            let mut buf = vec![127 + 60; 1 << 20];
+            // (indices above 2: 1 sample in 100 at the limits per step, at most all)
+            let every = 100 / (i - 2).min(100);
+            for b in buf.iter_mut().step_by(every.max(1)) {
+                *b = 255;
+            }
+            agc.feed(&buf);
+            if let Some(n) = next_index(agc.evaluate(1.2), i, 22, 29) {
+                i = n;
+            }
+            periods += 1;
+        }
+        // (an evaluation is 0.25 s of samples: 3 s at most, one step at a time took 10)
+        assert!(i <= 2, "index {i}");
+        assert!(periods <= 12, "{periods} periods");
+    }
+
+    #[test]
+    fn little_clipping_still_takes_one_step() {
+        let mut agc = SoftAgc::new();
+        period(&mut agc, 20, true);
+        assert_eq!(next_index(agc.evaluate(1.2), 10, 20, 29), Some(9));
     }
 
     #[test]
