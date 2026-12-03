@@ -203,7 +203,7 @@ struct DxScan {
     snr: f32,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DxResult {
     time: i64,
@@ -414,6 +414,9 @@ pub struct Radio {
     logos_changed: Option<Instant>,
     logos_sent: Option<Instant>,
     dx_results: Vec<DxResult>,
+    /// The DX results not yet in data/scanner (dx-results.json and the logs).
+    dx_unsaved: bool,
+    dx_saved: Instant,
     /// Transmitters and multiplexes left out of the DX results (data/dx-hidden.json).
     dx_hidden: crate::dxhidden::DxHidden,
     dx_dirty: bool,
@@ -588,6 +591,7 @@ impl Radio {
         let txdb = TxDb::load(&data_dir);
         let gain_seek = GainSeeker::load(&data_dir.join("gains.json"));
         let dx_hidden = crate::dxhidden::DxHidden::load(&data_dir);
+        let dx_results = scan::load_dx_results(&data_dir);
         let dyn_labels = crate::dynlabels::DynamicLabels::load(&data_dir.join("dynlabels.json"));
         if txdb.count > 0 {
             log::info!("transmitter database: {} entries", txdb.count);
@@ -699,7 +703,9 @@ impl Radio {
             logos_dirty: false,
             logos_changed: None,
             logos_sent: None,
-            dx_results: Vec::new(),
+            dx_results,
+            dx_unsaved: false,
+            dx_saved: Instant::now(),
             dx_hidden,
             dx_dirty: false,
             recording: Vec::new(),
@@ -1307,13 +1313,17 @@ impl Radio {
             self.check_update();
         }
         // by itself when no one listens (once per check: not again after an error)
+        // and nothing runs that a restart would end: the DX scanner, a band scan
+        // somebody started, a recording (a background scan only passes by)
         // (not on Android: the app installs, and Android asks the user)
+        let busy = self.scan.as_ref().is_some_and(|s| !s.silent) || self.raw_recorder.lock().is_some() || self.dxrec_recording();
         if self.settings.update_auto
             && !cfg!(target_os = "android")
             && self.update_available.is_some()
             && self.update_error.is_none()
             && !self.update_busy
             && self.hub.audio_count() == 0
+            && !busy
         {
             log::info!("installing update {} (no listeners)", self.update_available.as_ref().map_or("", |a| a.version.as_str()));
             self.install_update();
@@ -1476,7 +1486,13 @@ impl Radio {
         }
         if self.dx_dirty {
             self.dx_dirty = false;
+            self.dx_unsaved = true;
             self.hub.broadcast_all(text(&self.dx_json()));
+        }
+        // (on the disk within half a minute: a crash, a power cut or a restart
+        // keeps the log; the scanner's own files at the end of each cycle)
+        if self.dx_unsaved && self.dx_saved.elapsed() > Duration::from_secs(30) {
+            self.save_dx_results();
         }
         // (the whole list goes to everybody: once a burst of logos is over -
         // RadioDNS brings hundreds within seconds - and not more often than

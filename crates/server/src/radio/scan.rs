@@ -141,6 +141,7 @@ impl Radio {
         if scan.dx.is_some() {
             log::info!("DX scan stopped: {} results", self.dx_results.len());
             self.save_dx_logs(scan.started);
+            self.save_dx_results();
         } else {
             log::info!("band scan finished: {} ensembles", scan.found);
             self.service_list.save(&self.data_dir);
@@ -534,6 +535,23 @@ impl Radio {
             .collect()
     }
 
+    /// The DX results to data/scanner/dx-results.json (what the scanner's list
+    /// shows again after a restart), and the logs of a DX scan running.
+    pub(super) fn save_dx_results(&mut self) {
+        self.dx_unsaved = false;
+        self.dx_saved = Instant::now();
+        let dir = self.data_dir.join("scanner");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join(DX_RESULTS);
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, serde_json::to_vec(&self.dx_results).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, &file);
+        }
+        if let Some(started) = self.scan.as_ref().filter(|s| s.dx.is_some()).map(|s| s.started) {
+            self.save_dx_logs(started);
+        }
+    }
+
     pub(super) fn dx_json(&self) -> Value {
         json!({"type": "dxResults", "results": self.dx_results})
     }
@@ -583,6 +601,17 @@ impl Radio {
         }
         let _ = std::fs::write(file, out);
     }
+}
+
+/// File of data/scanner with the DX scanner's list.
+const DX_RESULTS: &str = "dx-results.json";
+
+/// The DX scanner's list as it was saved (empty without one).
+pub(super) fn load_dx_results(data_dir: &std::path::Path) -> Vec<DxResult> {
+    std::fs::read(data_dir.join("scanner").join(DX_RESULTS))
+        .ok()
+        .and_then(|d| serde_json::from_slice::<Vec<DxResult>>(&d).ok())
+        .unwrap_or_default()
 }
 
 /// The JSON log of a DX scan: its receptions from `started` on, each with the
@@ -649,6 +678,23 @@ mod tests {
             azimuth: location.map(|_| 75.3),
             country: None,
         }
+    }
+
+    #[test]
+    fn the_dx_list_comes_back_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("magicdab-dx-results-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("scanner")).unwrap();
+        let rows = vec![row(1000, Some((7, 1)), Some("Hill A")), row(1100, None, None)];
+        std::fs::write(dir.join("scanner").join(DX_RESULTS), serde_json::to_vec(&rows).unwrap()).unwrap();
+        let back = load_dx_results(&dir);
+        assert_eq!(back.len(), 2);
+        assert_eq!((back[0].time, back[0].main, back[0].sub, back[0].location.as_deref()), (1000, Some(7), Some(1), Some("Hill A")));
+        assert_eq!((back[1].time, back[1].main), (1100, None));
+        // (none saved, or not readable: an empty list)
+        std::fs::write(dir.join("scanner").join(DX_RESULTS), b"{broken").unwrap();
+        assert!(load_dx_results(&dir).is_empty());
+        assert!(load_dx_results(&dir.join("elsewhere")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
