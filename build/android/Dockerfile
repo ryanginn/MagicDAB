@@ -44,7 +44,7 @@ COPY third_party ./third_party
 COPY android ./android
 COPY build/android ./build/android
 # (build.sh takes them from build/: the patch of librtlsdr, the checked downloads)
-COPY build/rtlsdr-async-cancel.patch build/fetch.sh build/sources.sha256 ./build/
+COPY build/rtlsdr-async-cancel.patch build/rtlsdr-gain-stages.patch build/fetch.sh build/sources.sha256 ./build/
 COPY --from=web /web/dist ./web/dist
 ARG VERSION=0.2.0
 ARG VERSION_CODE=1

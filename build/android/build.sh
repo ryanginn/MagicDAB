@@ -117,8 +117,8 @@ codecs() {
 rtlsdr() {
     local abi=$1 src="$DEPS/src" cc=$2
     local usb="$DEPS/$abi-libusb$LIBUSB_VERSION"
-    # ("-p2": built with both patches)
-    RTLSDR_SO="$DEPS/$abi-rtlsdr$RTLSDR_VERSION-p2/librtlsdr.so"
+    # ("-p3": built with all three patches)
+    RTLSDR_SO="$DEPS/$abi-rtlsdr$RTLSDR_VERSION-p3/librtlsdr.so"
     if [ -f "$RTLSDR_SO" ]; then
         return
     fi
@@ -132,6 +132,10 @@ rtlsdr() {
     if [ ! -f "$src/rtl-sdr-$RTLSDR_VERSION/.async-cancel" ]; then
         patch -p1 -d "$src/rtl-sdr-$RTLSDR_VERSION" < build/rtlsdr-async-cancel.patch
         touch "$src/rtl-sdr-$RTLSDR_VERSION/.async-cancel"
+    fi
+    if [ ! -f "$src/rtl-sdr-$RTLSDR_VERSION/.gain-stages" ]; then
+        patch -p1 -d "$src/rtl-sdr-$RTLSDR_VERSION" < build/rtlsdr-gain-stages.patch
+        touch "$src/rtl-sdr-$RTLSDR_VERSION/.gain-stages"
     fi
     if [ ! -f "$usb/lib/libusb-1.0.a" ]; then
         # (out of the source tree: a copy has new times and make would run autotools)

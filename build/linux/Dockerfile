@@ -40,10 +40,12 @@ RUN sh /opt/fetch/fetch.sh https://github.com/knik0/faad2/archive/refs/tags/${FA
 # RTL-SDR library 2.x (the RTL-SDR Blog V4 needs it; distributions often have
 # 0.6); it lets go of the DVB-T kernel driver by itself
 ARG RTLSDR_VERSION=2.0.3
-# (build/rtlsdr-async-cancel.patch: no use of freed transfers when the stick is closed)
-COPY build/rtlsdr-async-cancel.patch /tmp/
+# (build/rtlsdr-async-cancel.patch: no use of freed transfers when the stick is closed;
+# build/rtlsdr-gain-stages.patch: R820T/R828D gain by stage)
+COPY build/rtlsdr-async-cancel.patch build/rtlsdr-gain-stages.patch /tmp/
 RUN sh /opt/fetch/fetch.sh https://github.com/osmocom/rtl-sdr/archive/refs/tags/v${RTLSDR_VERSION}.tar.gz | tar xz -C /tmp \
     && patch -p1 -d /tmp/rtl-sdr-${RTLSDR_VERSION} < /tmp/rtlsdr-async-cancel.patch \
+    && patch -p1 -d /tmp/rtl-sdr-${RTLSDR_VERSION} < /tmp/rtlsdr-gain-stages.patch \
     && cmake -S /tmp/rtl-sdr-${RTLSDR_VERSION} -B /tmp/rtlsdr -DCMAKE_BUILD_TYPE=Release -DDETACH_KERNEL_DRIVER=ON \
        -DINSTALL_UDEV_RULES=OFF -DCMAKE_INSTALL_PREFIX=/opt/rtlsdr \
     && cmake --build /tmp/rtlsdr -j"$(nproc)" && cmake --install /tmp/rtlsdr

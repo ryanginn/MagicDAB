@@ -44,6 +44,12 @@ if [ ! -f "$DEPS/src/rtl-sdr-$RTLSDR_VERSION/.async-cancel" ]; then
     touch "$DEPS/src/rtl-sdr-$RTLSDR_VERSION/.async-cancel"
     rm -f "$DEPS"/*/lib/librtlsdr.0.dylib
 fi
+# R820T/R828D gain by stage (the same: once)
+if [ ! -f "$DEPS/src/rtl-sdr-$RTLSDR_VERSION/.gain-stages" ]; then
+    patch -p1 -d "$DEPS/src/rtl-sdr-$RTLSDR_VERSION" < build/rtlsdr-gain-stages.patch
+    touch "$DEPS/src/rtl-sdr-$RTLSDR_VERSION/.gain-stages"
+    rm -f "$DEPS"/*/lib/librtlsdr.0.dylib
+fi
 
 # every architecture on its own (the codecs choose their SIMD code per
 # architecture), joined with lipo at the end

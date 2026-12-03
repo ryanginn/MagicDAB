@@ -43,10 +43,12 @@ RUN sh /opt/fetch/fetch.sh https://github.com/libusb/libusb/releases/download/v$
     && cd /tmp/libusb-${LIBUSB_VERSION} \
     && ./configure -q --host=x86_64-w64-mingw32 --prefix=/opt/win --disable-shared --enable-static \
     && make -s -j"$(nproc)" >/dev/null 2>&1 && make -s install >/dev/null
-# (build/rtlsdr-async-cancel.patch: no crash in libusb when the stick is closed)
-COPY build/rtlsdr-async-cancel.patch build/windows/rtlsdr.rc.in /tmp/
+# (build/rtlsdr-async-cancel.patch: no crash in libusb when the stick is closed;
+# build/rtlsdr-gain-stages.patch: R820T/R828D gain by stage)
+COPY build/rtlsdr-async-cancel.patch build/rtlsdr-gain-stages.patch build/windows/rtlsdr.rc.in /tmp/
 RUN sh /opt/fetch/fetch.sh https://github.com/osmocom/rtl-sdr/archive/refs/tags/v${RTLSDR_VERSION}.tar.gz | tar xz -C /tmp \
-    && r=/tmp/rtl-sdr-${RTLSDR_VERSION} && patch -p1 -d $r < /tmp/rtlsdr-async-cancel.patch && mkdir -p /opt/rtlsdr \
+    && r=/tmp/rtl-sdr-${RTLSDR_VERSION} && patch -p1 -d $r < /tmp/rtlsdr-async-cancel.patch \
+    && patch -p1 -d $r < /tmp/rtlsdr-gain-stages.patch && mkdir -p /opt/rtlsdr \
     && sed -e "s/@COMMAS@/$(echo ${RTLSDR_VERSION} | tr . ,)/" -e "s/@VERSION@/${RTLSDR_VERSION}/g" -e "s/@LIBUSB@/${LIBUSB_VERSION}/" \
        /tmp/rtlsdr.rc.in > /tmp/rtlsdr.rc && x86_64-w64-mingw32-windres /tmp/rtlsdr.rc -O coff -o /tmp/rtlsdr-res.o \
     && x86_64-w64-mingw32-gcc -shared -O2 -s -Drtlsdr_EXPORTS -I$r/include -I/opt/win/include/libusb-1.0 \

@@ -41,10 +41,30 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     env -u CARGO_BUILD_JOBS cargo build ${CARGO_BUILD_JOBS:+-j $CARGO_BUILD_JOBS} --release -p magicdab && cp target/release/magicdab /usr/local/bin/magicdab \
     && strip --strip-debug /usr/local/bin/magicdab
 
+# ---- RTL-SDR library ----
+# librtlsdr of our own, as in the packages: Debian's has neither of the patches
+# (build/rtlsdr-async-cancel.patch: no use of freed transfers when the stick is
+# closed; build/rtlsdr-gain-stages.patch: R820T/R828D gain by stage)
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS rtlsdr
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make cmake pkg-config libusb-1.0-0-dev patch \
+    curl ca-certificates && rm -rf /var/lib/apt/lists/*
+ARG RTLSDR_VERSION=2.0.3
+COPY build/fetch.sh build/sources.sha256 /opt/fetch/
+COPY build/rtlsdr-async-cancel.patch build/rtlsdr-gain-stages.patch /tmp/
+RUN sh /opt/fetch/fetch.sh https://github.com/osmocom/rtl-sdr/archive/refs/tags/v${RTLSDR_VERSION}.tar.gz | tar xz -C /tmp \
+    && patch -p1 -d /tmp/rtl-sdr-${RTLSDR_VERSION} < /tmp/rtlsdr-async-cancel.patch \
+    && patch -p1 -d /tmp/rtl-sdr-${RTLSDR_VERSION} < /tmp/rtlsdr-gain-stages.patch \
+    && cmake -S /tmp/rtl-sdr-${RTLSDR_VERSION} -B /tmp/rtlsdr -DCMAKE_BUILD_TYPE=Release -DDETACH_KERNEL_DRIVER=ON \
+       -DINSTALL_UDEV_RULES=OFF -DCMAKE_INSTALL_PREFIX=/opt/rtlsdr \
+    && cmake --build /tmp/rtlsdr -j1 && cmake --install /tmp/rtlsdr && cp -L /opt/rtlsdr/lib/librtlsdr.so.0 /librtlsdr.so.0
+
 # ---- runtime ----
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
-RUN apt-get update && apt-get install -y --no-install-recommends librtlsdr0 libhackrf0 libusb-1.0-0 libopus0 libasound2t64 \
+RUN apt-get update && apt-get install -y --no-install-recommends libhackrf0 libusb-1.0-0 libopus0 libasound2t64 \
     ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+# (found by the program as librtlsdr.so.0 in the library path)
+COPY --from=rtlsdr /librtlsdr.so.0 /usr/local/lib/librtlsdr.so.0
+RUN ldconfig
 COPY --from=build /usr/local/bin/magicdab /usr/local/bin/magicdab
 COPY --from=web /web/dist /usr/share/magicdab/web
 COPY LICENSE LICENSE-EXCEPTION.txt THIRD-PARTY.md /usr/share/doc/magicdab/
