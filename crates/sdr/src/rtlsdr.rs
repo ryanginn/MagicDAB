@@ -1,6 +1,6 @@
 //! RTL-SDR input via librtlsdr loaded at runtime.
 
-use crate::agc::{default_gain_index, next_index, room_db, Level, SoftAgc};
+use crate::agc::{default_gain_index, next_index, room_db, AgcAction, Level, SoftAgc};
 use crate::{convert_u8, DeviceStatus, GainMode, InputDevice, SampleCallback, SAMPLE_RATE};
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -36,6 +36,9 @@ struct Api {
     get_xtal_freq: Option<unsafe extern "C" fn(Dev, *mut u32, *mut u32) -> c_int>,
     get_tuner_type: Option<unsafe extern "C" fn(Dev) -> c_int>,
     set_tuner_bandwidth: Option<unsafe extern "C" fn(Dev, u32) -> c_int>,
+    /// R820T/R828D gain by stage (build/rtlsdr-gain-stages.patch, or the
+    /// librtlsdr/librtlsdr fork): LNA, mixer and VGA indices.
+    set_tuner_gain_ext: Option<unsafe extern "C" fn(Dev, c_int, c_int, c_int) -> c_int>,
     /// The file it was loaded from (for the log).
     name: String,
 }
@@ -106,6 +109,8 @@ fn load_api() -> Result<Api, String> {
                 let get_tuner_type = lib.get(b"rtlsdr_get_tuner_type\0").ok().map(|s: Symbol<unsafe extern "C" fn(Dev) -> c_int>| *s);
                 let set_tuner_bandwidth =
                     lib.get(b"rtlsdr_set_tuner_bandwidth\0").ok().map(|s: Symbol<unsafe extern "C" fn(Dev, u32) -> c_int>| *s);
+                type GainExt = unsafe extern "C" fn(Dev, c_int, c_int, c_int) -> c_int;
+                let set_tuner_gain_ext = lib.get(b"rtlsdr_set_tuner_gain_ext\0").ok().map(|s: Symbol<GainExt>| *s);
                 let api = Api {
                     get_device_count: sym!(b"rtlsdr_get_device_count\0"),
                     get_device_name: sym!(b"rtlsdr_get_device_name\0"),
@@ -128,6 +133,7 @@ fn load_api() -> Result<Api, String> {
                     get_xtal_freq,
                     get_tuner_type,
                     set_tuner_bandwidth,
+                    set_tuner_gain_ext,
                     name: name.to_string_lossy().into_owned(),
                     _lib: lib,
                 };
@@ -237,6 +243,14 @@ struct Shared {
     /// are not possible from the USB callback (libusb returns BUSY for nested
     /// event handling), the gain thread applies the request.
     gain_request: AtomicUsize,
+    /// LNA and mixer indices of each table gain, if the tuner can be set by
+    /// stage (r82xx): then the stages after the LNA are boosted when the
+    /// ceiling stops the table and the level is still low.
+    stages: Option<Vec<(usize, usize)>>,
+    /// The boost (r82xx::boost_stages) set, and the one the AGC asks for
+    /// (usize::MAX = none).
+    boost: AtomicUsize,
+    boost_request: AtomicUsize,
     stop: AtomicBool,
     /// The USB read loop runs (it ends when the stick is unplugged or reset).
     running: AtomicBool,
@@ -251,14 +265,45 @@ struct Shared {
 impl Shared {
     /// Set the tuner gain (caller must not be the USB callback).
     fn set_gain_index(&self, api: &Api, i: usize) {
+        let boost = self.boost.load(Ordering::Relaxed);
+        self.set_gain(api, i, boost);
+    }
+
+    /// Set a table gain with a boost of the stages after the LNA (0: as the
+    /// table has it). Caller must not be the USB callback.
+    fn set_gain(&self, api: &Api, i: usize, boost: usize) {
         let Some(&g) = self.gains.get(i) else { return };
         let _g = self.ctrl.lock().unwrap();
-        let r = unsafe { (api.set_tuner_gain)(self.dev.0, g) };
+        let r = unsafe { self.set_gain_locked(api, i, g, boost) };
         if r == 0 {
             self.gain_index.store(i, Ordering::Relaxed);
+            self.boost.store(boost, Ordering::Relaxed);
         } else {
-            log::warn!("rtlsdr_set_tuner_gain({g}) failed ({r})");
+            log::warn!("RTL-SDR: setting the gain {g} (boost {boost}) failed ({r})");
         }
+    }
+
+    /// (with `ctrl` held) By stage where the tuner has them, always: the
+    /// librtlsdr/librtlsdr fork keeps the VGA of the last call otherwise.
+    unsafe fn set_gain_locked(&self, api: &Api, i: usize, g: i32, boost: usize) -> c_int {
+        match (&self.stages, api.set_tuner_gain_ext) {
+            (Some(stages), Some(ext)) => {
+                let (lna, mix) = stages[i];
+                let (mix, vga) = crate::r82xx::boost_stages(mix, boost.min(crate::r82xx::boost_max(mix)));
+                ext(self.dev.0, lna as c_int, mix as c_int, vga as c_int)
+            }
+            _ => (api.set_tuner_gain)(self.dev.0, g),
+        }
+    }
+
+    /// The boost that can be added at table gain `i` (0 without stages).
+    fn boost_max(&self, i: usize) -> usize {
+        self.stages.as_ref().and_then(|s| s.get(i)).map(|&(_, mix)| crate::r82xx::boost_max(mix)).unwrap_or(0)
+    }
+
+    /// What a boost adds at table gain `i` (tenths of dB).
+    fn boost_gain(&self, i: usize, boost: usize) -> i32 {
+        self.stages.as_ref().and_then(|s| s.get(i)).map(|&(_, mix)| crate::r82xx::boost_gain(mix, boost)).unwrap_or(0)
     }
 }
 
@@ -328,7 +373,8 @@ impl RtlSdr {
                         .min(sh.gain_ceiling.load(Ordering::Relaxed))
                         .min(sh.gains.len().saturating_sub(1));
                     if let Some(&g) = sh.gains.get(i) {
-                        if (api.set_tuner_gain)(sh.dev.0, g) == 0 {
+                        let boost = sh.boost.load(Ordering::Relaxed);
+                        if sh.set_gain_locked(api, i, g, boost) == 0 {
                             sh.gain_index.store(i, Ordering::Relaxed);
                         }
                     }
@@ -339,8 +385,10 @@ impl RtlSdr {
                     (api.set_tuner_gain_mode)(sh.dev.0, 1);
                     let i = (*index).min(sh.gains.len().saturating_sub(1));
                     sh.gain_index.store(i, Ordering::Relaxed);
+                    // (the gain of the table as chosen, no boost)
+                    sh.boost.store(0, Ordering::Relaxed);
                     if let Some(&g) = sh.gains.get(i) {
-                        (api.set_tuner_gain)(sh.dev.0, g);
+                        sh.set_gain_locked(api, i, g, 0);
                     }
                 }
             }
@@ -362,22 +410,41 @@ unsafe extern "C" fn read_cb(buf: *mut u8, len: u32, ctx: *mut c_void) {
         (sh.callback)(&samples);
     }
     let i = sh.gain_index.load(Ordering::Relaxed);
-    let up_ratio = match (sh.gains.get(i), sh.gains.get(i + 1)) {
-        (Some(&a), Some(&b)) => 10f32.powf((b - a) as f32 / 100.0),
-        _ => 1.0,
+    let boost = sh.boost.load(Ordering::Relaxed);
+    let ceiling = sh.gain_ceiling.load(Ordering::Relaxed);
+    let software = sh.software_agc.load(Ordering::Relaxed);
+    // At the ceiling the next step up is a boost of the stages after the LNA.
+    let boosting = software && i >= ceiling.min(sh.gains.len().saturating_sub(1)) && boost < sh.boost_max(i);
+    let up_ratio = if boosting {
+        10f32.powf((sh.boost_gain(i, boost + 1) - sh.boost_gain(i, boost)) as f32 / 100.0)
+    } else {
+        match (sh.gains.get(i), sh.gains.get(i + 1)) {
+            (Some(&a), Some(&b)) => 10f32.powf((b - a) as f32 / 100.0),
+            _ => 1.0,
+        }
     };
     let mut agc = sh.agc.lock().unwrap();
     agc.feed(data);
     let windows = agc.windows;
     let action = agc.evaluate(up_ratio);
     if agc.windows != windows {
-        sh.level.evaluated(i, agc.mean_power);
+        // (the level as the table gain alone would give it: what the gain
+        // seeker and the RF level go by)
+        let boosted = 10f32.powf(sh.boost_gain(i, boost) as f32 / 100.0);
+        sh.level.evaluated(i, agc.mean_power / boosted);
     }
     drop(agc);
-    if sh.software_agc.load(Ordering::Relaxed) {
-        let ceiling = sh.gain_ceiling.load(Ordering::Relaxed);
-        if let Some(n) = next_index(action, i, ceiling, sh.gains.len()) {
-            sh.gain_request.store(n, Ordering::Relaxed);
+    if software {
+        match action {
+            AgcAction::Up if boosting => sh.boost_request.store(boost + 1, Ordering::Relaxed),
+            // (down: the boost goes first)
+            AgcAction::Down if boost > 0 => sh.boost_request.store(boost - 1, Ordering::Relaxed),
+            AgcAction::DownBy(n) if boost > 0 => sh.boost_request.store(boost.saturating_sub(n), Ordering::Relaxed),
+            _ => {
+                if let Some(n) = next_index(action, i, ceiling, sh.gains.len()) {
+                    sh.gain_request.store(n, Ordering::Relaxed);
+                }
+            }
         }
     }
 }
@@ -391,20 +458,29 @@ fn gain_thread(sh: Arc<Shared>) {
         if n != usize::MAX && sh.software_agc.load(Ordering::Relaxed) && n != sh.gain_index.load(Ordering::Relaxed) {
             sh.set_gain_index(api, n);
         }
+        let b = sh.boost_request.swap(usize::MAX, Ordering::Relaxed);
+        if b != usize::MAX && sh.software_agc.load(Ordering::Relaxed) && b != sh.boost.load(Ordering::Relaxed) {
+            sh.set_gain(api, sh.gain_index.load(Ordering::Relaxed), b);
+        }
     }
 }
 
 impl InputDevice for RtlSdr {
     fn status(&self) -> DeviceStatus {
-        let (gains, gi, level) = match &self.shared {
-            Some(sh) => (
-                sh.gains.iter().map(|&g| g as f32 / 10.0).collect::<Vec<_>>(),
-                Some(sh.gain_index.load(Ordering::Relaxed)),
-                sh.level.load(),
-            ),
-            None => (Vec::new(), None, None),
+        let (gains, gi, level, boost_db) = match &self.shared {
+            Some(sh) => {
+                let i = sh.gain_index.load(Ordering::Relaxed);
+                (
+                    sh.gains.iter().map(|&g| g as f32 / 10.0).collect::<Vec<_>>(),
+                    Some(i),
+                    sh.level.load(),
+                    sh.boost_gain(i, sh.boost.load(Ordering::Relaxed)) as f32 / 10.0,
+                )
+            }
+            None => (Vec::new(), None, None, 0.0),
         };
-        let gain_db = gi.and_then(|i| gains.get(i).copied());
+        // (with the boost of the stages after the LNA)
+        let gain_db = gi.and_then(|i| gains.get(i).copied()).map(|g| g + boost_db);
         // (the gain the tuner's own AGC uses is not known)
         let level = level.filter(|_| !matches!(self.mode, GainMode::Hardware));
         let rf_level = level.and_then(|(i, power)| gains.get(i).map(|&g| crate::estimate_rf_level(g, power)));
@@ -504,6 +580,12 @@ impl InputDevice for RtlSdr {
         }
         let start_index = default_gain_index(&gains);
         let ceiling = self.ceiling.unwrap_or(start_index);
+        let tuner_type = api.get_tuner_type.map(|f| unsafe { f(dev) }).unwrap_or(0);
+        let stages = (api.set_tuner_gain_ext.is_some() && crate::r82xx::has_stages(tuner_type))
+            .then(|| gains.iter().map(|&g| crate::r82xx::table_stages(g)).collect::<Vec<_>>());
+        if stages.is_some() {
+            log::info!("RTL-SDR: gain by stage (LNA, mixer, VGA): the stages after the LNA raised at the ceiling");
+        }
         let shared = Arc::new(Shared {
             dev: DevPtr(dev),
             ctrl: Mutex::new(()),
@@ -513,6 +595,9 @@ impl InputDevice for RtlSdr {
             gain_index: AtomicUsize::new(start_index.min(ceiling)),
             gain_ceiling: AtomicUsize::new(ceiling),
             gain_request: AtomicUsize::new(usize::MAX),
+            stages,
+            boost: AtomicUsize::new(0),
+            boost_request: AtomicUsize::new(usize::MAX),
             stop: AtomicBool::new(false),
             running: AtomicBool::new(true),
             software_agc: AtomicBool::new(true),
@@ -556,6 +641,11 @@ impl InputDevice for RtlSdr {
             return Err(format!("set_center_freq failed ({r})"));
         }
         sh.level.restart();
+        // (another multiplex, maybe a strong one: the boost starts again from none)
+        if sh.boost.load(Ordering::Relaxed) > 0 {
+            sh.boost_request.store(usize::MAX, Ordering::Relaxed);
+            sh.set_gain(api, sh.gain_index.load(Ordering::Relaxed), 0);
+        }
         self.frequency = frequency;
         Ok(())
     }

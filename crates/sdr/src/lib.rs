@@ -12,6 +12,7 @@ pub mod agc;
 pub mod android_usb;
 pub mod dtr100;
 pub mod hackrf;
+pub mod r82xx;
 pub mod rawfile;
 pub mod rtlsdr;
 pub mod rtltcp;

@@ -1,0 +1,110 @@
+librtlsdr 2.0.3: R820T/R828D gain by stage (rtlsdr_set_tuner_gain_ext)
+
+The gain table raises the LNA and the mixer in turn, with the VGA fixed at
+16.3 dB. Next to strong multiplexes the LNA has to stay low, and with it
+the whole gain: the signal reached the ADC a few steps above its
+quantisation noise (a channel next to strong ones: RMS 2.3 of 128). The same LNA
+with the mixer and the VGA up gave 1 dB more SNR. Same call and indices
+as in the librtlsdr/librtlsdr fork.
+
+diff -ru a/include/rtl-sdr.h b/include/rtl-sdr.h
+--- a/include/rtl-sdr.h	2026-12-03 03:55:34.553227273 +0100
++++ b/include/rtl-sdr.h	2026-12-03 03:55:34.589226661 +0100
+@@ -216,6 +216,18 @@
+ RTLSDR_API int rtlsdr_set_tuner_gain(rtlsdr_dev_t *dev, int gain);
+ 
+ /*!
++ * Set the gain of an R820T/R828D tuner by stage (manual gain mode). The same
++ * call as in the librtlsdr/librtlsdr fork.
++ *
++ * \param dev the device handle given by rtlsdr_open()
++ * \param lna_gain index 0..15 into the LNA gain steps (0: least)
++ * \param mixer_gain index 0..15 into the mixer gain steps
++ * \param vga_gain index 0..15: about -12 dB + 3.5 dB per step
++ * \return 0 on success, -2 for another tuner
++ */
++RTLSDR_API int rtlsdr_set_tuner_gain_ext(rtlsdr_dev_t *dev, int lna_gain, int mixer_gain, int vga_gain);
++
++/*!
+  * Set the bandwidth for the device.
+  *
+  * \param dev the device handle given by rtlsdr_open()
+diff -ru a/include/tuner_r82xx.h b/include/tuner_r82xx.h
+--- a/include/tuner_r82xx.h	2026-12-03 03:55:34.553227273 +0100
++++ b/include/tuner_r82xx.h	2026-12-03 03:55:34.589226661 +0100
+@@ -115,6 +115,7 @@
+ int r82xx_init(struct r82xx_priv *priv);
+ int r82xx_set_freq(struct r82xx_priv *priv, uint32_t freq);
+ int r82xx_set_gain(struct r82xx_priv *priv, int set_manual_gain, int gain);
++int r82xx_set_gain_ext(struct r82xx_priv *priv, int lna_index, int mix_index, int vga_index);
+ int r82xx_set_bandwidth(struct r82xx_priv *priv, int bandwidth,  uint32_t rate);
+ 
+ #endif
+diff -ru a/src/librtlsdr.c b/src/librtlsdr.c
+--- a/src/librtlsdr.c	2026-12-03 03:55:34.557227206 +0100
++++ b/src/librtlsdr.c	2026-12-03 03:55:34.589226661 +0100
+@@ -1048,6 +1048,26 @@
+ 	return r;
+ }
+ 
++int rtlsdr_set_tuner_gain_ext(rtlsdr_dev_t *dev, int lna_gain, int mixer_gain, int vga_gain)
++{
++	int r;
++
++	if (!dev || !dev->tuner)
++		return -1;
++
++	if (dev->tuner_type != RTLSDR_TUNER_R820T && dev->tuner_type != RTLSDR_TUNER_R828D)
++		return -2;
++
++	if (lna_gain < 0 || lna_gain > 15 || mixer_gain < 0 || mixer_gain > 15 || vga_gain < 0 || vga_gain > 15)
++		return -3;
++
++	rtlsdr_set_i2c_repeater(dev, 1);
++	r = r82xx_set_gain_ext(&dev->r82xx_p, lna_gain, mixer_gain, vga_gain);
++	rtlsdr_set_i2c_repeater(dev, 0);
++
++	return r;
++}
++
+ int rtlsdr_get_tuner_gain(rtlsdr_dev_t *dev)
+ {
+ 	if (!dev)
+diff -ru a/src/tuner_r82xx.c b/src/tuner_r82xx.c
+--- a/src/tuner_r82xx.c	2026-12-03 03:55:34.553227273 +0100
++++ b/src/tuner_r82xx.c	2026-12-03 03:55:34.589226661 +0100
+@@ -976,6 +976,34 @@
+ 	0, 5, 10, 10, 19, 9, 10, 25, 17, 10, 8, 16, 13, 6, 3, -8
+ };
+ 
++/* Manual gain by stage: indices 0..15 into the LNA and mixer gain steps and
++ * the VGA (about -12 + 3.5 dB per step), the VGA set by this register, not by
++ * the demodulator's AGC pin. */
++int r82xx_set_gain_ext(struct r82xx_priv *priv, int lna_index, int mix_index, int vga_index)
++{
++	int rc;
++
++	/* LNA auto off */
++	rc = r82xx_write_reg_mask(priv, 0x05, 0x10, 0x10);
++	if (rc < 0)
++		return rc;
++
++	/* Mixer auto off */
++	rc = r82xx_write_reg_mask(priv, 0x07, 0, 0x10);
++	if (rc < 0)
++		return rc;
++
++	rc = r82xx_write_reg_mask(priv, 0x0c, vga_index & 0x0f, 0x9f);
++	if (rc < 0)
++		return rc;
++
++	rc = r82xx_write_reg_mask(priv, 0x05, lna_index & 0x0f, 0x0f);
++	if (rc < 0)
++		return rc;
++
++	return r82xx_write_reg_mask(priv, 0x07, mix_index & 0x0f, 0x0f);
++}
++
+ int r82xx_set_gain(struct r82xx_priv *priv, int set_manual_gain, int gain)
+ {
+ 	int rc;
