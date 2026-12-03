@@ -248,9 +248,13 @@ struct BandScan {
     /// complete multiplex waits for TII_CONFIRM of them, so that its codes come along.
     tii_results: u32,
     dx: Option<DxScan>,
-    /// The channel is being tried a second time at another gain (a strong
-    /// neighbour may overload the tuner at the usual one).
+    /// The channel is being tried at another gain than its usual one, the
+    /// gains still to try there (table indices, radio/scan.rs gain_ladder), the
+    /// ceiling of the try running, and whether a DAB signal showed at all.
     other_gain: bool,
+    gain_ladder: Option<Vec<usize>>,
+    gain_tried: Option<usize>,
+    seen_signal: bool,
     /// For the server map's scan report: when it began, what each channel
     /// gave, what the current one gave so far.
     started: i64,

@@ -104,6 +104,9 @@ impl Radio {
             tii_results: 0,
             dx,
             other_gain: false,
+            gain_ladder: None,
+            gain_tried: None,
+            seen_signal: false,
             started: now(),
             report: Vec::new(),
             found_here: Vec::new(),
@@ -178,6 +181,7 @@ impl Radio {
         let mut next = false;
         // nothing at this gain: try the channel at another one before moving on
         let mut other_gain = false;
+        scan.seen_signal |= self.signal.signal;
         match scan.phase {
             ScanPhase::Settle => {
                 if elapsed > Duration::from_millis(400) {
@@ -357,6 +361,9 @@ impl Radio {
             scan.report.push(json!({"channel": scan.channels[scan.index], "found": found}));
             scan.index += 1;
             scan.other_gain = false;
+            scan.gain_ladder = None;
+            scan.gain_tried = None;
+            scan.seen_signal = false;
             scan.tii.clear();
             scan.tii_count.clear();
             scan.tii_results = 0;
@@ -428,25 +435,39 @@ impl Radio {
             .collect()
     }
 
-    /// Second try of a scanned channel at another gain: a low one when the
-    /// first was high (a strong neighbouring multiplex may overload the
-    /// tuner), else the usual one. False when already tried or not possible.
+    /// The next try of a scanned channel at another gain, while there are
+    /// gains left (scan_gain_ladder): higher ones for a weak multiplex, as long as
+    /// the gain control got up to them (else the tuner is overloaded there),
+    /// then, if a DAB signal showed at all, lower ones (a strong neighbouring
+    /// multiplex may overload the tuner). False when none is left.
     fn scan_other_gain(&mut self) -> bool {
         if !self.gain_seek_active() || !self.device_running {
             return false;
         }
+        let status = self.device.status();
         let Some(scan) = self.scan.as_mut() else { return false };
-        if scan.other_gain {
+        if status.gains.is_empty() {
             return false;
         }
-        let status = self.device.status();
-        let current = status.gain_db.unwrap_or(40.0);
-        let target = if current > 20.0 { 12.0 } else { 40.0 };
-        let Some((i, db)) = status.gains.iter().enumerate().min_by(|a, b| (a.1 - target).abs().total_cmp(&(b.1 - target).abs())) else {
+        let current = status.gain_index.unwrap_or(0).min(status.gains.len() - 1);
+        let ladder = scan.gain_ladder.get_or_insert_with(|| scan_gain_ladder(&status.gains, current));
+        // (overload: the try before stayed below its ceiling, higher ones would too)
+        if let Some(tried) = scan.gain_tried {
+            if current < tried {
+                ladder.retain(|&i| i < current);
+            }
+        }
+        // (no DAB signal at any gain up to here: nothing to find lower down)
+        if !scan.seen_signal {
+            ladder.retain(|&i| i > current);
+        }
+        if ladder.is_empty() {
             return false;
-        };
-        log::debug!("scan: {} again at {db:.1} dB", scan.channels[scan.index]);
+        }
+        let i = ladder.remove(0);
+        log::debug!("scan: {} again at {:.1} dB", scan.channels[scan.index], status.gains[i]);
         scan.other_gain = true;
+        scan.gain_tried = Some(i);
         scan.phase = ScanPhase::Settle;
         scan.since = Instant::now();
         self.device.set_gain_ceiling(Some(i), true);
@@ -655,5 +676,51 @@ mod tests {
             (Some(""), Some(0.0), true)
         );
         assert_eq!(tx[1]["tii"], json!([]));
+    }
+}
+
+/// Gains a scan tries a channel at besides its usual one (`from`, a table
+/// index): up in steps of about 4 dB to the top, then down in steps of about
+/// 6 dB, at most SCAN_GAIN_TRIES of them.
+const SCAN_GAIN_TRIES: usize = 8;
+
+fn scan_gain_ladder(gains: &[f32], from: usize) -> Vec<usize> {
+    // (in tenths of dB, as the tuner tables have them: no rounding at the steps)
+    let tenths: Vec<i32> = gains.iter().map(|g| (g * 10.0).round() as i32).collect();
+    let mut up = Vec::new();
+    let mut last = tenths[from];
+    for (i, &g) in tenths.iter().enumerate().skip(from + 1) {
+        if g >= last + 40 || i == tenths.len() - 1 {
+            up.push(i);
+            last = g;
+        }
+    }
+    let mut down = Vec::new();
+    let mut last = tenths[from];
+    for (i, &g) in tenths.iter().enumerate().take(from).rev() {
+        if g <= last - 60 {
+            down.push(i);
+            last = g;
+        }
+    }
+    up.into_iter().chain(down).take(SCAN_GAIN_TRIES).collect()
+}
+
+#[cfg(test)]
+mod gain_ladder_tests {
+    use super::scan_gain_ladder;
+
+    #[test]
+    fn a_scan_tries_higher_gains_first_then_lower_ones() {
+        // the R820T table
+        let gains = [
+            0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6,
+            40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6,
+        ];
+        let l = scan_gain_ladder(&gains, 22);
+        let db: Vec<f32> = l.iter().map(|&i| gains[i]).collect();
+        assert_eq!(db, [44.5, 49.6, 33.8, 25.4, 16.6, 8.7, 2.7]);
+        // at the top: only lower ones
+        assert_eq!(scan_gain_ladder(&gains, 28).iter().map(|&i| gains[i]).next(), Some(43.4));
     }
 }

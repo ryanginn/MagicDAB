@@ -173,6 +173,12 @@ const MAX_CARRIER_OFFSET: i32 = 35;
 const MAX_NCO_HZ: f32 = (MAX_CARRIER_OFFSET + 5) as f32 * CARRIER_SPACING;
 /// Smoothing of the soft bit reference level (per symbol, about 8 frames).
 const SOFT_REF_ALPHA: f32 = 1.0 / 600.0;
+/// Weak multiplexes (weak_sync): the null symbol level against the frame's
+/// accepted for acquisition (1 dB deep), and the strongest tap of the impulse
+/// response over the median one that keeps the synchronisation without a null
+/// symbol (noise alone: about 11; a multiplex at -10 dB SNR: about 150).
+const NULL_WEAK: f32 = 0.8;
+const SYNC_CIR_RATIO: f32 = 30.0;
 
 /// Sample clock offset: the weight of a frame's measurement in the average
 /// (a clock's offset hardly moves: about 5 s, which keeps the noise of a weak
@@ -685,7 +691,11 @@ impl OfdmDemodulator {
         } else {
             sink.null_depth(-30.0);
         }
-        if mean <= 0.0 || null_level > 0.5 * mean {
+        // A null symbol at least 3 dB deep; down to 1 dB (a multiplex at about
+        // -6 dB SNR) when weak signals are acquired too, then the phase reference
+        // symbol has to stand out more clearly below.
+        let shallow = weak_sync() && null_level > 0.5 * mean;
+        if mean <= 0.0 || null_level > if weak_sync() { NULL_WEAK } else { 0.5 } * mean {
             // no DAB signal (no null symbol)
             sink.sync_state(false, false);
             sink.idle();
@@ -724,7 +734,7 @@ impl OfdmDemodulator {
             }
         }
         let avg_c = (sum_c - best_c) / (2 * MAX_CARRIER_OFFSET) as f32;
-        if best_c < 3.0 * avg_c {
+        if best_c < if shallow { 4.0 } else { 3.0 } * avg_c {
             sink.sync_state(false, true);
             sink.idle();
             self.buf.consume(T_F);
@@ -1346,7 +1356,10 @@ impl OfdmDemodulator {
 
         // synchronisation supervision
         let null_ok = sig_pw > 0.0 && null_pw < 0.5 * sig_pw;
-        if !null_ok || timing_error.abs() > T_G as i32 {
+        // (a weak multiplex fills its null symbol with noise, its phase reference
+        // symbol still stands out: 1536 carriers summed in the impulse response)
+        let prs_ok = weak_sync() && self.cir_peak_ratio() > SYNC_CIR_RATIO;
+        if !(null_ok || prs_ok) || timing_error.abs() > T_G as i32 {
             self.lost_counter += 1;
         } else {
             self.lost_counter = 0;
@@ -1377,6 +1390,14 @@ impl OfdmDemodulator {
 }
 
 /// Scale of LLRs to soft bits.
+/// Acquisition and synchronisation of multiplexes too weak for a clear null
+/// symbol (MAGICDAB_WEAKSYNC=0: off, for comparisons).
+fn weak_sync() -> bool {
+    use std::sync::OnceLock;
+    static V: OnceLock<bool> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("MAGICDAB_WEAKSYNC").map(|v| v != "0").unwrap_or(true))
+}
+
 fn soft_gain() -> f32 {
     use std::sync::OnceLock;
     static V: OnceLock<f32> = OnceLock::new();
