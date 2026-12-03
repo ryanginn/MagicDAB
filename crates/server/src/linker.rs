@@ -22,6 +22,16 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 pub const RATE: usize = 48_000;
+/// An offset measured this close to the one in force (s) moves it only by
+/// `SMALL_ERROR_TAKEN` of the difference: the measurements wander by about 1 ms.
+const SMALL_ERROR_S: f64 = 0.0015;
+const SMALL_ERROR_TAKEN: f64 = 0.2;
+/// No DAB for longer than this is a dropout: what comes after is placed anew.
+const DROPOUT_S: f32 = 0.4;
+/// A stall is a DAB block this much later than the longest recent interval.
+const STALL_MARGIN_S: f32 = 0.12;
+/// Intervals between DAB blocks kept for the stall threshold (a few seconds).
+const DAB_GAPS: usize = 64;
 /// Decimation for the correlation (8 kHz).
 const DEC: usize = 6;
 const DEC_RATE: usize = RATE / DEC;
@@ -37,7 +47,13 @@ const MAX_SLEW: f64 = 0.02;
 /// and the last bit of the way within about a second (no pitch step at the end).
 const LOOKAHEAD_TAU_S: f64 = 1.0;
 /// The FM tempo is estimated from the measurements of this much DAB (s).
-const TEMPO_SPAN_S: f64 = 40.0;
+// (long: a measurement wanders by about 1 ms, the FM clock is followed to a few
+// ppm only over minutes; 40 s left the FM drifting 15 to 65 ppm, 1 to 2 ms in
+// 20 s, heard in A/B listening, 03.12)
+const TEMPO_SPAN_S: f64 = 120.0;
+/// Small offset corrections are made gradually, at most this much a frame (0.2 %:
+/// 1 ms in half a second) instead of a jump of the stream heard.
+const SLEW_PER_FRAME: f64 = 0.002;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,7 +77,9 @@ pub struct LinkerConfig {
 
 impl Default for LinkerConfig {
     fn default() -> Self {
-        LinkerConfig { max_delay: 5.0, margin: 0.4, crossfade: 0.15, match_level: true }
+        // (margin: a stall noticed after the longest normal gap between superframes,
+        // 192 ms, plus some lateness, still leaves a crossfade of DAB)
+        LinkerConfig { max_delay: 5.0, margin: 0.5, crossfade: 0.15, match_level: true }
     }
 }
 
@@ -259,6 +277,8 @@ pub struct Linker {
     fm_rate: f64,
     /// Correction of the offset waiting for a crossfade to end.
     pending: f64,
+    /// Correction of the offset still to be made gradually (frames).
+    slew: f64,
     /// A large correction asked for once while FM is heard: a second
     /// measurement has to agree.
     big: Option<f64>,
@@ -282,6 +302,12 @@ pub struct Linker {
     last_dab: Option<Instant>,
     /// Typical interval between DAB blocks (DAB+ decodes 120 ms superframes).
     dab_interval: f32,
+    /// The last intervals between DAB blocks (s). A superframe is complete only
+    /// with the fifth CIF, and CIFs come four at a time (96 ms in mode I): every
+    /// fourth superframe comes 192 ms after the one before, more on a busy
+    /// computer (Windows: up to 0.3 s seen, 03.12, "DAB bridged 4 times" while
+    /// DAB never stopped).
+    dab_gaps: VecDeque<f32>,
     /// The last accepted delays (ms), for the median shown.
     recent: VecDeque<f32>,
     /// Extra DAB look-ahead (frames) while FM comes later than DAB.
@@ -346,6 +372,7 @@ impl Linker {
             offset: None,
             fm_rate: 1.0,
             pending: 0.0,
+            slew: 0.0,
             big: None,
             tempo: VecDeque::new(),
             dab_aligned: false,
@@ -359,6 +386,7 @@ impl Linker {
             pol_votes: (0, 0),
             last_dab: None,
             dab_interval: 0.12,
+            dab_gaps: VecDeque::new(),
             recent: VecDeque::new(),
             extra: 0.0,
             slips: 0,
@@ -373,6 +401,15 @@ impl Linker {
     /// Target of the DAB look-ahead (frames).
     fn lookahead(&self) -> f64 {
         self.cfg.margin as f64 * RATE as f64 + self.extra
+    }
+
+    /// No DAB block for this long (s) is a stall: longer than the longest of the
+    /// last intervals between blocks by a margin (a block a little late is no
+    /// dropout), and short enough to leave the DAB look-ahead a crossfade to FM.
+    fn stall_after(&self) -> f32 {
+        let longest = self.dab_gaps.iter().copied().fold(0.0f32, f32::max);
+        let most = (self.cfg.margin - self.cfg.crossfade).max(0.15);
+        (longest + STALL_MARGIN_S).max(self.dab_interval * 2.0).clamp(0.15, most)
     }
 
     fn keep_dec(&self) -> usize {
@@ -467,10 +504,14 @@ impl Linker {
     /// DAB audio of the service; returns the output when DAB paces it.
     pub fn push_dab(&mut self, pcm: &[f32], now: Instant) -> Vec<f32> {
         let since = self.last_dab.map(|t| now.duration_since(t).as_secs_f32());
-        let gap = since.is_some_and(|d| d > 0.4);
+        let gap = since.is_some_and(|d| d > DROPOUT_S);
         // the decoder hands over several AUs at once: the period of the bursts counts
-        if let Some(d) = since.filter(|&d| d > 0.01 && d <= 0.4) {
+        if let Some(d) = since.filter(|&d| d > 0.01 && d <= DROPOUT_S) {
             self.dab_interval = self.dab_interval * 0.9 + d * 0.1;
+            self.dab_gaps.push_back(d);
+            if self.dab_gaps.len() > DAB_GAPS {
+                self.dab_gaps.pop_front();
+            }
         }
         self.last_dab = Some(now);
         if !self.started {
@@ -583,7 +624,7 @@ impl Linker {
             self.events.push("DAB without audio: FM plays as it comes (not aligned)".into());
         }
         // DAB stalls: FM continues the output and fades in while the look-ahead lasts
-        let stall_after = (self.dab_interval * 2.0).max(0.15);
+        let stall_after = self.stall_after();
         let stalled = self.last_dab.is_none_or(|t| now.duration_since(t).as_secs_f32() > stall_after);
         let stalled = stalled && self.allow_auto;
         if stalled && self.offset.is_some() && self.target == Source::Dab && self.fade < 1.0 {
@@ -641,13 +682,19 @@ impl Linker {
     fn render(&mut self, n: usize) -> Vec<f32> {
         let mut out = Vec::with_capacity(n * 2);
         let step = 1.0 / (self.cfg.crossfade * RATE as f32).max(1.0);
+        // DAB is faded in from FM only with a crossfade of it ready past the output:
+        // else the fade ran into its end, the output jumped to FM, and back again,
+        // many times a second (03.12: "DAB ran out before the fade" 8 times in 2 s
+        // after the offset moved DAB 450 ms later, crackles)
+        let fade_frames = self.cfg.crossfade as f64 * RATE as f64;
         for _ in 0..n {
             let dab = if self.dab_aligned || self.offset.is_none() { self.dab.get_f(self.pos) } else { None };
             let fm = self.offset.and_then(|o| self.fm.get_f(self.pos + o)).map(|f| self.fm_frame(f));
+            let dab_ready = self.fade < 1.0 || self.dab.end() as f64 - self.pos >= fade_frames;
             // fades only between available streams
             let goal = match self.target {
                 Source::Fm if fm.is_some() => 1.0,
-                Source::Dab if dab.is_some() => 0.0,
+                Source::Dab if dab.is_some() && dab_ready => 0.0,
                 _ => self.fade,
             };
             if self.fade < goal {
@@ -687,6 +734,19 @@ impl Linker {
             if let Some(o) = self.offset.as_mut() {
                 // the FM tempo
                 *o += (self.fm_rate - 1.0) * self.speed;
+                // a small correction, a little every frame, of the stream not heard
+                // (FM while DAB is heard, DAB while FM is), not during a crossfade
+                if self.slew != 0.0 && (self.fade == 0.0 || self.fade >= 1.0) {
+                    let d = self.slew.clamp(-SLEW_PER_FRAME, SLEW_PER_FRAME);
+                    *o += d;
+                    if self.fade >= 1.0 {
+                        self.pos -= d;
+                        self.la += d;
+                    }
+                    self.slew -= d;
+                }
+            } else {
+                self.slew = 0.0;
             }
         }
         self.correct();
@@ -716,6 +776,19 @@ impl Linker {
         if !self.fm_valid || !self.started {
             return None;
         }
+        // (the correlation runs on the thread that hands over the DAB audio: the
+        // time it takes is no lateness of DAB, else a slow computer took it for a
+        // stall every few seconds, 03.12)
+        let t0 = Instant::now();
+        let m = self.measure_now(now);
+        let spent = t0.elapsed();
+        if let Some(t) = self.last_dab.as_mut() {
+            *t += spent;
+        }
+        m
+    }
+
+    fn measure_now(&mut self, now: Instant) -> Option<Measurement> {
         // Normally FM comes first: the newest DAB is matched (quick after
         // tuning). An FM that comes later has no match there yet: an older
         // stretch of DAB is matched when FM was late or nothing matched.
@@ -1095,8 +1168,21 @@ impl Linker {
                     self.big = Some(e);
                 } else {
                     self.big = None;
-                    self.pending = e;
-                    self.correct();
+                    // A measurement wanders by about a millisecond (FM and DAB
+                    // processed apart): small differences are taken a fifth at a
+                    // time, so the offset settles in between instead of jumping
+                    // back and forth (03.12: FM jumped by ~1 ms every few seconds,
+                    // heard in A/B listening and as a comb in the crossfades).
+                    // (and made gradually: a jump of the FM heard in A/B listening
+                    // moves the sound to one side; steps of 10 ms and more jump)
+                    let taken = if e.abs() < SMALL_ERROR_S * RATE as f64 { e * SMALL_ERROR_TAKEN } else { e };
+                    if e.abs() < 0.01 * RATE as f64 {
+                        self.slew = taken;
+                    } else {
+                        self.slew = 0.0;
+                        self.pending = taken;
+                        self.correct();
+                    }
                 }
                 if e.abs() > 0.01 * RATE as f64 {
                     self.events.push(format!("offset changed by {:+.1} ms", ms(e)));
@@ -1113,10 +1199,13 @@ impl Linker {
         if pts.len() < 3 || pts[pts.len() - 1].0 - pts[0].0 < 6.0 * RATE as f64 {
             return;
         }
+        // (the longest pairs: the error of a slope is the wander of a measurement
+        // over the time between the two)
+        let shortest = (3.0 * RATE as f64).max((pts[pts.len() - 1].0 - pts[0].0) * 0.5);
         let mut slopes = Vec::new();
         for (k, a) in pts.iter().enumerate() {
             for b in &pts[k + 1..] {
-                if b.0 - a.0 > 3.0 * RATE as f64 {
+                if b.0 - a.0 >= shortest {
                     slopes.push((b.1 - a.1) / (b.0 - a.0));
                 }
             }
@@ -1196,6 +1285,10 @@ mod tests {
         static BASS: std::cell::RefCell<f32> = const { std::cell::RefCell::new(0.0) };
         /// FM with its bass inverted, as by the phase rotator of an FM processor.
         static FM_BASS_FLIP: std::cell::RefCell<bool> = const { std::cell::RefCell::new(false) };
+        /// DAB superframes when they are complete on air (with their fifth CIF, CIFs
+        /// four at a time every 96 ms), the first one due from this time (s) on
+        /// 0.1 s late (a busy computer); None: one every 120 ms.
+        static DAB_CIF_CLOCK: std::cell::RefCell<Option<f32>> = const { std::cell::RefCell::new(None) };
     }
 
     /// Programme audio: filtered noise with a changing envelope, stereo.
@@ -1256,6 +1349,10 @@ mod tests {
         let burst = RATE * 12 / 100;
         let mut step = 0usize;
         let mut bass_lp = [0f32; 2];
+        let cif_clock = DAB_CIF_CLOCK.with(|c| *c.borrow());
+        // (superframe j is complete with CIF 5j, in the transmission frame ceil(5j / 4))
+        let mut sf = 1usize;
+        let mut late_done = false;
         let lp_a = 1.0 - (-2.0 * std::f32::consts::PI * 250.0 / RATE as f32).exp();
         while dab_pos + burst < total - lead_f && fm_pos + block + 1 < total && (fm_x as usize) + block + 2 < total {
             let t = step as f32 * 0.01;
@@ -1283,8 +1380,29 @@ mod tests {
             }
             out.extend(l.push_fm(&f, now));
             fm_pos += block;
-            // DAB: a 120 ms burst every 120 ms, unless dropped
-            if step % 12 == 0 {
+            // DAB: a 120 ms burst every 120 ms (or on the CIF clock), unless dropped
+            let bursts = match cif_clock {
+                None => usize::from(step % 12 == 0),
+                Some(late_at) => {
+                    let mut n = 0;
+                    loop {
+                        let mut due = (5 * sf).div_ceil(4) as f32 * 0.096;
+                        if due >= late_at && !late_done {
+                            due += 0.1;
+                        }
+                        if due > t + 1e-4 || dab_pos + (n + 1) * burst >= total - lead_f {
+                            break;
+                        }
+                        if due >= late_at {
+                            late_done = true;
+                        }
+                        sf += 1;
+                        n += 1;
+                    }
+                    n
+                }
+            };
+            for _ in 0..bursts {
                 let dropped = dab_gap.is_some_and(|(a, b)| t >= a && t < b);
                 if !dropped {
                     for au in prog[dab_pos * 2..(dab_pos + burst) * 2].chunks(burst / 3) {
@@ -1512,7 +1630,7 @@ mod tests {
         // and DAB, after taking over, is back to its look-ahead
         let e = lag_of(&out, &prog, RATE * 56);
         assert!((e - a).abs() <= 4, "lags {a} {e}");
-        assert!((l.status().dab_buffer_ms - 400.0).abs() < 1.0);
+        assert!((l.status().dab_buffer_ms - LinkerConfig::default().margin * 1000.0).abs() < 1.0);
     }
 
     #[test]
@@ -1525,6 +1643,66 @@ mod tests {
         assert!(l.aligned(), "DAB aligned once it has audio");
         assert!(!l.status().fm_only);
         assert!(max_jump(&out[RATE * 2 * 2..]) < 0.5, "click {}", max_jump(&out[RATE * 2 * 2..]));
+    }
+
+    /// Superframes as they come on air (every fourth one 192 ms after the one
+    /// before) and one more 0.1 s late: no stall, FM is never faded in, the
+    /// output stays the DAB programme (03.12, Windows: "DAB bridged 4 times"
+    /// while DAB never stopped, and the fades sounded out of phase).
+    #[test]
+    fn dab_superframes_on_the_cif_clock_and_a_little_late_are_no_dropout() {
+        DAB_CIF_CLOCK.with(|c| *c.borrow_mut() = Some(14.0));
+        let (l, out, prog) = run(2.5, 20.0, None, |_, _| {});
+        DAB_CIF_CLOCK.with(|c| *c.borrow_mut() = None);
+        assert_eq!(l.status().stalls, 0, "DAB was only late");
+        assert_eq!(l.source(), Source::Dab);
+        let a = lag_of(&out, &prog, RATE * 10);
+        let b = lag_of(&out, &prog, RATE * 16);
+        assert!((a - b).abs() <= 2, "lags {a} {b}");
+        assert!(max_jump(&out[RATE * 2 * 6..]) < 0.5, "click {}", max_jump(&out[RATE * 2 * 6..]));
+    }
+
+    /// DAB wanted back as soon as it returns after a dropout, before it has its
+    /// look-ahead: the output stays on FM until there is a crossfade of DAB, then
+    /// fades once, never jumping to FM and back (03.12, crackles).
+    #[test]
+    fn dab_wanted_back_too_early_fades_once_when_ready() {
+        let (mut l, out, _) = run(2.5, 30.0, Some((14.0, 18.0)), |l, t| {
+            if t > 18.2 {
+                l.want(Source::Dab);
+            }
+        });
+        let ran_out = l.events.iter().filter(|e| e.contains("ran out")).count();
+        assert!(ran_out <= 1, "DAB ran out {ran_out} times: {:?}", l.events);
+        assert_eq!(l.source(), Source::Dab);
+        assert!(max_jump(&out[RATE * 2 * 18..]) < 0.5, "click {}", max_jump(&out[RATE * 2 * 18..]));
+        l.events.clear();
+    }
+
+    /// A/B listening with an FM clock 50 ppm off: FM on the right stays where it
+    /// is against DAB on the left, no jumps of the offset (03.12: the sound moved
+    /// to the right every few seconds).
+    #[test]
+    fn ab_listening_stays_put_with_a_drifting_fm_clock() {
+        let (_, out, _) = run_drift(2.0, 90.0, None, 50.0, |l, _| l.ab = true);
+        let lag = |at: usize| -> i64 {
+            let n = RATE / 2;
+            let a = &out[at * 2..(at + n) * 2];
+            let mut best = (0i64, f32::MIN);
+            for lag in -60i64..=60 {
+                let mut c = 0f32;
+                for k in (100..n - 100).step_by(2) {
+                    c += a[k * 2] * a[((k as i64 + lag) as usize) * 2 + 1];
+                }
+                if c > best.1 {
+                    best = (lag, c);
+                }
+            }
+            best.0
+        };
+        let lags: Vec<i64> = (40..88).map(|s| lag(s * RATE)).collect();
+        let worst = lags.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
+        assert!(worst <= 3 && lags.iter().all(|l| l.abs() <= 24), "FM against DAB (frames), every second: {lags:?}");
     }
 
     #[test]

@@ -118,6 +118,12 @@ mod backend {
     const STREAM_CAPTURE: c_int = 1;
     const NONBLOCK: c_int = 1;
     const EAGAIN: c_long = 11;
+    /// An overrun: the capture buffer filled up before it was read, sound lost.
+    const EPIPE: c_long = 32;
+    /// The capture buffer (us): room for the reading thread being late (a busy
+    /// computer). With 100 ms the FM heard in DAB/FM linking crackled like lost
+    /// samples (03.12, an i3 busy decoding DAB).
+    const BUFFER_US: u32 = 500_000;
     const FORMAT_S16_LE: c_int = 2;
     const ACCESS_RW_INTERLEAVED: c_int = 3;
 
@@ -165,7 +171,7 @@ mod backend {
             let mut pcm: Pcm = std::ptr::null_mut();
             // non-blocking: the tuner sends nothing while its serial port is closed
             let r = unsafe { (api.open)(&mut pcm, name.as_ptr(), STREAM_CAPTURE, NONBLOCK) };
-            let r = if r == 0 { unsafe { (api.set_params)(pcm, FORMAT_S16_LE, ACCESS_RW_INTERLEAVED, 2, RATE, 1, 100_000) } } else { r };
+            let r = if r == 0 { unsafe { (api.set_params)(pcm, FORMAT_S16_LE, ACCESS_RW_INTERLEAVED, 2, RATE, 1, BUFFER_US) } } else { r };
             // USB audio of the tuner: the first read does not start the stream (EIO)
             let r = if r == 0 { unsafe { (api.start)(pcm) } } else { r };
             if r < 0 {
@@ -182,6 +188,8 @@ mod backend {
             warned = false;
             log::info!("FM audio from {device}");
             let mut last_data = std::time::Instant::now();
+            // overruns counted and told at most once a minute (they were silent)
+            let (mut overruns, mut told) = (0u32, None::<std::time::Instant>);
             while !stop.load(Ordering::Relaxed) {
                 let n = unsafe { (api.readi)(pcm, raw.as_mut_ptr() as *mut c_void, FRAMES as c_ulong) };
                 if n == -EAGAIN {
@@ -193,6 +201,13 @@ mod backend {
                     continue;
                 }
                 if n < 0 {
+                    if n == -EPIPE {
+                        overruns += 1;
+                        if told.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                            log::warn!("FM audio {device}: {overruns} overrun(s) in the last minute, sound lost (a busy computer?)");
+                            (overruns, told) = (0, Some(std::time::Instant::now()));
+                        }
+                    }
                     if unsafe { (api.recover)(pcm, n as c_int, 1) } < 0 || unsafe { (api.start)(pcm) } < 0 {
                         log::warn!("FM audio {device}: {}", api.error(n as c_int));
                         break;
