@@ -174,11 +174,27 @@ const MAX_NCO_HZ: f32 = (MAX_CARRIER_OFFSET + 5) as f32 * CARRIER_SPACING;
 /// Smoothing of the soft bit reference level (per symbol, about 8 frames).
 const SOFT_REF_ALPHA: f32 = 1.0 / 600.0;
 
-/// Sample clock offset: the share of the residual phase slope a frame
-/// corrects (a clock's offset hardly moves: slowly, which keeps the noise
-/// of a weak signal out, 95 % in about 3 s), and the largest offset
-/// corrected (300 ppm, in radians per carrier and symbol: 2 pi T_S 300e-6 / T_U).
-const SRO_GAIN: f32 = 0.1;
+/// Sample clock offset: the weight of a frame's measurement in the average
+/// (a clock's offset hardly moves: about 5 s, which keeps the noise of a weak
+/// signal and the walk of a single frequency network out), the offset from
+/// which it is corrected and the one under which that stops again, the
+/// agreement of the frames (length of their average against the average of
+/// their lengths) needed for it and under which it stops, and the largest
+/// offset corrected (300 ppm, in radians per carrier and symbol:
+/// 2 pi T_S 300e-6 / T_U).
+const SRO_AVG_GAIN: f32 = 0.02;
+const SRO_ON_PPM: f32 = 20.0;
+const SRO_OFF_PPM: f32 = 10.0;
+const SRO_ON_AGREE: f32 = 0.95;
+const SRO_OFF_AGREE: f32 = 0.9;
+/// Frames under this SNR (dB) are not measured: a weak signal's phases are
+/// mostly noise, and the vectors of its frames, as long as the good ones, turn
+/// the average by tens of ppm before the agreement drops (a multiplex at 2 dB
+/// SNR: the average went from -4 to +29 ppm at an agreement of 0.9). The
+/// clock is the same on every channel: what a strong one measured stays.
+const SRO_MIN_SNR_DB: f32 = 10.0;
+/// Frames measured before the correction may start (about 5 s, the span of the average).
+const SRO_SETTLE_FRAMES: u32 = 50;
 const SRO_MAX: f32 = 2.0 * PI * T_S as f32 * 300e-6 / T_U as f32;
 /// Carriers between the two of a pair the slope is measured over: the phase
 /// between neighbours is far too small against the noise; at 300 ppm four
@@ -361,6 +377,13 @@ pub struct OfdmDemodulator {
     /// powers of carriers SRO_SPAN apart, summed), the fourth powers of the
     /// symbol by carrier and the offset last logged (ppm).
     sro_slope: f32,
+    /// The frames' measurements of the clock's slope (span products turned by
+    /// the slope corrected), averaged over seconds, the average of their
+    /// lengths, and whether it is corrected at all.
+    sro_avg: Complex32,
+    sro_len: f32,
+    sro_frames: u32,
+    sro_on: bool,
     sro_acc: Complex32,
     sro_w4: Vec<Complex32>,
     sro_logged: f32,
@@ -451,6 +474,10 @@ impl OfdmDemodulator {
             cpe: std::env::var("MAGICDAB_CPE").map(|v| v != "0").unwrap_or(true),
             sro: std::env::var("MAGICDAB_SRO").map(|v| v != "0").unwrap_or(true),
             sro_slope: 0.0,
+            sro_avg: Complex32::new(0.0, 0.0),
+            sro_len: 0.0,
+            sro_frames: 0,
+            sro_on: false,
             sro_acc: Complex32::new(0.0, 0.0),
             sro_w4: vec![Complex32::new(0.0, 0.0); K],
             sro_logged: 0.0,
@@ -515,6 +542,8 @@ impl OfdmDemodulator {
         self.pdp_frames = 0;
         self.pdp_shift = 0;
         self.view_frames = 0;
+        // (the clock's average stays: the same clock on every channel)
+        self.sro_acc = Complex32::new(0.0, 0.0);
     }
 
     /// Run until the source ends or `stop` is set.
@@ -538,20 +567,53 @@ impl OfdmDemodulator {
         }
     }
 
-    /// The residual phase slope of the frame into the one corrected.
-    fn update_sro(&mut self) {
+    /// The residual phase slope of the frame into the average, and the average
+    /// into the slope corrected.
+    fn update_sro(&mut self, freq_offset_hz: f32) {
         let acc = std::mem::replace(&mut self.sro_acc, Complex32::new(0.0, 0.0));
-        if !self.sro || acc.norm() <= 0.0 {
+        if !self.sro || acc.norm() <= 0.0 || self.snr < SRO_MIN_SNR_DB {
             return;
         }
-        let step = SRO_GAIN * acc.arg() / (4 * SRO_SPAN) as f32;
-        self.sro_slope = (self.sro_slope + step).clamp(-SRO_MAX, SRO_MAX);
+        // The clock's slope, measured: the one corrected this frame plus what is
+        // left. Averaged as vectors over seconds, so a weak signal's frames, whose
+        // phases are mostly noise, cancel out instead of walking it, and corrected
+        // only for a clock clearly off (a HackRF: 58 ppm) the frames agree on.
+        // Followed frame by frame (a strong single frequency network walked it by
+        // +-15 ppm, a weak multiplex by far more), the later symbols of a frame
+        // were turned against its start: a ring for a constellation, MER 6 dB
+        // instead of 11 to 19 and the weak multiplex not decoded at all.
         let to_ppm = |slope: f32| slope * T_U as f32 / (2.0 * PI * T_S as f32) * 1e6;
-        let ppm = to_ppm(self.sro_slope);
-        // (once it has settled)
-        if to_ppm(step).abs() < 0.5 && (ppm - self.sro_logged).abs() >= 5.0 {
-            self.sro_logged = ppm;
-            log::info!("sample clock off by about {ppm:+.0} ppm: corrected");
+        let span = (4 * SRO_SPAN) as f32;
+        let total = acc * Complex32::from_polar(1.0, span * self.sro_slope);
+        self.sro_avg += (total - self.sro_avg) * SRO_AVG_GAIN;
+        self.sro_len += (total.norm() - self.sro_len) * SRO_AVG_GAIN;
+        let slope = self.sro_avg.arg() / span;
+        let ppm = to_ppm(slope);
+        let agree = self.sro_avg.norm() / self.sro_len.max(1e-20);
+        // (a few frames always agree: not before the average spans its seconds)
+        self.sro_frames = self.sro_frames.saturating_add(1);
+        self.sro_on = if self.sro_on {
+            ppm.abs() >= SRO_OFF_PPM && agree >= SRO_OFF_AGREE
+        } else {
+            ppm.abs() >= SRO_ON_PPM && agree >= SRO_ON_AGREE && self.sro_frames >= SRO_SETTLE_FRAMES
+        };
+        self.sro_slope = if self.sro_on { slope.clamp(-SRO_MAX, SRO_MAX) } else { 0.0 };
+        if std::env::var("SRODEBUG").is_ok() {
+            eprintln!(
+                "SRO frame {:+.1} avg {ppm:+.1} ppm agree {agree:.3} on {} offset {freq_offset_hz:+.0} Hz snr {:.1}",
+                to_ppm(total.arg() / span),
+                self.sro_on,
+                self.snr
+            );
+        }
+        let shown = if self.sro_on { ppm } else { 0.0 };
+        if (shown - self.sro_logged).abs() >= 5.0 {
+            self.sro_logged = shown;
+            if self.sro_on {
+                log::info!("sample clock off by about {ppm:+.0} ppm: corrected");
+            } else {
+                log::info!("sample clock correction off (within {SRO_OFF_PPM:.0} ppm or not measurable)");
+            }
         }
     }
 
@@ -1220,7 +1282,7 @@ impl OfdmDemodulator {
 
         self.frame.snr_db = self.snr;
         self.frame.freq_offset_hz = self.buf.nco_freq + fine_offset;
-        self.update_sro();
+        self.update_sro(self.frame.freq_offset_hz);
         self.frame.spectrum = spectrum.map(|mut v| {
             let n = L as f32;
             for x in v.iter_mut() {
@@ -1503,6 +1565,60 @@ mod window_tests {
             .collect();
         let got = span_product(&w).arg() / (4 * SRO_SPAN) as f32;
         assert!((got - slope).abs() < 1e-6, "{got}");
+    }
+
+    #[test]
+    fn a_walking_clock_measurement_is_left_alone_and_a_clock_off_is_corrected() {
+        let slope = |ppm: f32| 2.0 * PI * T_S as f32 * ppm * 1e-6 / T_U as f32;
+        // a frame's residual as span_product gives it: four times the slope over SRO_SPAN carriers
+        let measure = |d: &mut OfdmDemodulator, ppm: f32| {
+            let residual = slope(ppm) - d.sro_slope;
+            d.sro_acc = Complex32::from_polar(1.0, 4.0 * SRO_SPAN as f32 * residual);
+            d.update_sro(0.0);
+        };
+        let strong = || {
+            let mut d = OfdmDemodulator::new();
+            d.snr = 20.0;
+            d
+        };
+        // a single frequency network: +-15 ppm frame to frame around a good clock
+        let mut d = strong();
+        for n in 0..2000 {
+            measure(&mut d, if n % 7 < 3 { 15.0 } else { -12.0 } + 0.5);
+            assert_eq!(d.sro_slope, 0.0, "frame {n}");
+        }
+        // frames of mostly noise, any phase: not measured on a weak signal, and
+        // never agreeing enough on a stronger one
+        let mut x = 12345u32;
+        for snr in [3.0, 20.0] {
+            let mut d = strong();
+            d.snr = snr;
+            for n in 0..2000 {
+                x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                d.sro_acc = Complex32::from_polar(1.0, (x >> 8) as f32 / (1 << 24) as f32 * 2.0 * PI);
+                d.update_sro(0.0);
+                assert_eq!(d.sro_slope, 0.0, "SNR {snr}, frame {n}");
+            }
+        }
+        // a clock off that a weak signal cannot tell
+        let mut d = strong();
+        d.snr = 5.0;
+        for _ in 0..500 {
+            measure(&mut d, 58.0);
+        }
+        assert!(!d.sro_on);
+        // a HackRF: 58 ppm off, corrected after about 5 s
+        let mut d = strong();
+        for _ in 0..49 {
+            measure(&mut d, 58.0);
+        }
+        assert!(!d.sro_on);
+        measure(&mut d, 58.0);
+        assert!(d.sro_on);
+        for _ in 0..50 {
+            measure(&mut d, 58.0);
+        }
+        assert!((d.sro_slope - slope(58.0)).abs() < slope(1.0), "{}", d.sro_slope / slope(1.0));
     }
 
     #[test]
