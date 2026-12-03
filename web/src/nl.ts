@@ -1174,4 +1174,9 @@ export const nl = {
   ann_log_on_air: "nu in de ether",
   scan_channels_found: "kanalen met DAB",
   scan_stations: "zenders",
+  panel_hide: "Verbergen",
+  tii_show_table: "Zenderlijst tonen",
+  tii_show_details: "Multiplex- en zendergegevens tonen",
+  tii_show_plot: "TII-diagram tonen",
+  svc_split_hint: "Sleep om de breedte te wijzigen, dubbelklik om te herstellen",
 }

@@ -1174,4 +1174,9 @@ export const sv = {
   ann_log_on_air: "sänds nu",
   scan_channels_found: "kanaler med DAB",
   scan_stations: "stationer",
+  panel_hide: "Dölj",
+  tii_show_table: "Visa sändarlistan",
+  tii_show_details: "Visa multiplex- och sändaruppgifter",
+  tii_show_plot: "Visa TII-diagrammet",
+  svc_split_hint: "Dra för att ändra bredden, dubbelklicka för att återställa",
 }

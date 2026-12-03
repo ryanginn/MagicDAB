@@ -1174,4 +1174,9 @@ export const hr = {
   ann_log_on_air: "sada u eteru",
   scan_channels_found: "kanali s DAB-om",
   scan_stations: "postaje",
+  panel_hide: "Sakrij",
+  tii_show_table: "Prikaži popis odašiljača",
+  tii_show_details: "Prikaži podatke multipleksa i odašiljača",
+  tii_show_plot: "Prikaži TII dijagram",
+  svc_split_hint: "Povucite za promjenu širine, dvoklik je vraća",
 }

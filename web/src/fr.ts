@@ -1175,4 +1175,9 @@ export const fr = {
   ann_log_on_air: "à l'antenne",
   scan_channels_found: "canaux avec du DAB",
   scan_stations: "stations",
+  panel_hide: "Masquer",
+  tii_show_table: "Afficher la liste des émetteurs",
+  tii_show_details: "Afficher les infos du multiplex et de l'émetteur",
+  tii_show_plot: "Afficher le diagramme TII",
+  svc_split_hint: "Glisser pour changer la largeur, double-clic pour la rétablir",
 }

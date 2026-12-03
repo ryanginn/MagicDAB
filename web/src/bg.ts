@@ -1174,4 +1174,9 @@ export const bg = {
   ann_log_on_air: "в ефир сега",
   scan_channels_found: "канали с DAB",
   scan_stations: "станции",
+  panel_hide: "Скрий",
+  tii_show_table: "Покажи списъка с предаватели",
+  tii_show_details: "Покажи данните за мултиплекса и предавателя",
+  tii_show_plot: "Покажи TII диаграмата",
+  svc_split_hint: "Плъзнете, за да промените ширината; двоен клик я връща",
 }

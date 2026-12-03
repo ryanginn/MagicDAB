@@ -1174,4 +1174,9 @@ export const nb = {
   ann_log_on_air: "på lufta nå",
   scan_channels_found: "kanaler med DAB",
   scan_stations: "stasjoner",
+  panel_hide: "Skjul",
+  tii_show_table: "Vis senderlisten",
+  tii_show_details: "Vis multipleks- og senderdata",
+  tii_show_plot: "Vis TII-diagrammet",
+  svc_split_hint: "Dra for å endre bredden, dobbeltklikk for å tilbakestille",
 }

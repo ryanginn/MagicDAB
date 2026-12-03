@@ -802,24 +802,100 @@ function ServiceList() {
   )
 }
 
+/** Widths of the first and the last column of the station view, as shares of
+ * its width (none: the layout's own), kept in the browser. */
+type Columns = { c1?: number; c3?: number }
+
+function loadColumns(): Columns {
+  try {
+    return JSON.parse(localStorage.getItem('magicdab.serviceColumns') ?? '{}')
+  } catch {
+    return {}
+  }
+}
+
 export default function ServiceView() {
   const t = useT()
   const ensemble = useStore((s) => s.ensemble)
   const selected = useStore((s) => s.selected)
   const [showTree, setShowTree] = useState(false)
   const svc = playingService(ensemble, selected)
+  // the columns can be moved apart (a small screen: a narrower slide, the
+  // texts below it in view); where they meet now, measured
+  const view = useRef<HTMLDivElement>(null)
+  const first = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const tree = useRef<HTMLDivElement>(null)
+  const [cols, setCols] = useState<Columns>(loadColumns)
+  const [edges, setEdges] = useState<{ a: number; b: number | null }>({ a: 0, b: null })
+  useEffect(() => {
+    localStorage.setItem('magicdab.serviceColumns', JSON.stringify(cols))
+  }, [cols])
+  useEffect(() => {
+    const v = view.current
+    if (!v) return
+    const measure = () => {
+      const left = v.getBoundingClientRect().left
+      const a = first.current ? first.current.getBoundingClientRect().right - left : 0
+      // (the third column only where all three are there)
+      const three = !!list.current?.offsetParent && !!tree.current?.offsetParent
+      const b = three && tree.current ? tree.current.getBoundingClientRect().left - left : null
+      setEdges({ a, b })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(v)
+    if (first.current) ro.observe(first.current)
+    if (tree.current) ro.observe(tree.current)
+    return () => ro.disconnect()
+  }, [showTree])
+  const drag = (which: 'c1' | 'c3') => (e: React.PointerEvent) => {
+    const v = view.current
+    if (!v) return
+    e.preventDefault()
+    const box = v.getBoundingClientRect()
+    const three = edges.b !== null
+    const move = (ev: PointerEvent) => {
+      const x = ev.clientX - box.left
+      setCols((c) => {
+        if (which === 'c1') {
+          // (the middle column keeps 260 px, the last its width or 240 px)
+          const rest = 260 + (three ? (c.c3 ? c.c3 * box.width : 240) : 0)
+          return { ...c, c1: Math.max(220, Math.min(box.width - rest, x)) / box.width }
+        }
+        return { ...c, c3: Math.max(200, Math.min(box.width - edges.a - 260, box.width - x)) / box.width }
+      })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.userSelect = ''
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  const reset = (which: 'c1' | 'c3') => () => setCols((c) => ({ ...c, [which]: undefined }))
+  const style = {
+    '--svc-c1': cols.c1 ? `${(cols.c1 * 100).toFixed(2)}%` : undefined,
+    '--svc-c3': cols.c3 ? `${(cols.c3 * 100).toFixed(2)}%` : undefined,
+  } as React.CSSProperties
   return (
-    <div className={'service-view' + (showTree ? ' show-tree' : '')}>
-      <div className="pane">
+    <div className={'service-view' + (showTree ? ' show-tree' : '')} ref={view} style={style}>
+      <div className="svc-split" style={{ left: edges.a - 3 }} onPointerDown={drag('c1')} onDoubleClick={reset('c1')} title={t('svc_split_hint')} />
+      {edges.b !== null && (
+        <div className="svc-split" style={{ left: edges.b - 3 }} onPointerDown={drag('c3')} onDoubleClick={reset('c3')} title={t('svc_split_hint')} />
+      )}
+      <div className="pane" ref={first}>
         <ServicePanel svc={svc} />
       </div>
-      <div className="pane list-pane" style={{ position: 'relative' }}>
+      <div className="pane list-pane" ref={list} style={{ position: 'relative' }}>
         <button className="icon-btn tree-toggle" style={{ position: 'absolute', right: 8, top: 12 }} onClick={() => setShowTree(true)} title={t('stations_show')} aria-label={t('stations_show')}>
           <ListTree />
         </button>
         <ServiceList />
       </div>
-      <div className="pane tree-pane" style={{ position: 'relative' }}>
+      <div className="pane tree-pane" ref={tree} style={{ position: 'relative' }}>
         {showTree && (
           <button className="icon-btn" style={{ position: 'absolute', right: 8, top: 8 }} onClick={() => setShowTree(false)} title={t('stations_hide')} aria-label={t('stations_hide')}>
             <ChevronLeft />

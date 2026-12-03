@@ -1174,4 +1174,9 @@ export const cs = {
   ann_log_on_air: "teď ve vysílání",
   scan_channels_found: "kanály s DAB",
   scan_stations: "stanice",
+  panel_hide: "Skrýt",
+  tii_show_table: "Zobrazit seznam vysílačů",
+  tii_show_details: "Zobrazit údaje multiplexu a vysílače",
+  tii_show_plot: "Zobrazit diagram TII",
+  svc_split_hint: "Tažením změníte šířku, dvojklik ji obnoví",
 }

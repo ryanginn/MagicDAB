@@ -1194,6 +1194,11 @@ const en = {
   ann_log_on_air: 'on air now',
   scan_channels_found: 'channels with DAB',
   scan_stations: 'stations',
+  panel_hide: 'Hide',
+  tii_show_table: 'Show the transmitter list',
+  tii_show_details: 'Show the multiplex and transmitter details',
+  tii_show_plot: 'Show the TII diagram',
+  svc_split_hint: 'Drag to change the width, double-click to reset',
 }
 
 type Key = keyof typeof en
@@ -2379,6 +2384,11 @@ const pl: Record<Key, string> = {
   ann_log_on_air: 'teraz w eterze',
   scan_channels_found: 'kanały z DAB',
   scan_stations: 'stacje',
+  panel_hide: 'Ukryj',
+  tii_show_table: 'Pokaż listę nadajników',
+  tii_show_details: 'Pokaż dane multipleksu i nadajnika',
+  tii_show_plot: 'Pokaż wykres TII',
+  svc_split_hint: 'Przeciągnij, by zmienić szerokość; dwuklik przywraca',
 }
 
 const dicts = { en, pl, de, nl, fr, cs, sk, it, es, hr, nb, da, sv, bg }

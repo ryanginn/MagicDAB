@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
+import { Eye, X } from 'lucide-react'
 import { useStore } from '../store'
 import { useT } from '../i18n'
 import { ViewHeader, esc } from '../components/common'
@@ -278,6 +279,24 @@ export default function TiiView() {
 
   const sel = rows.find((r) => r.code === selected)
   const noDb = (hello?.txdb.count ?? 0) === 0
+  // panels over the map that can be put away (a small screen: the map itself)
+  const [panels, setPanels] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('magicdab.tiiPanels') ?? '{}')
+    } catch {
+      return {}
+    }
+  })
+  useEffect(() => {
+    localStorage.setItem('magicdab.tiiPanels', JSON.stringify(panels))
+  }, [panels])
+  const toggle = (k: 'table' | 'details' | 'plot') => setPanels((p) => ({ ...p, [k]: !p[k] }))
+  const hideBtn = (k: 'table' | 'details' | 'plot', cls = '') => (
+    <button className={'icon-btn tii-hide ' + cls} onClick={() => toggle(k)} title={t('panel_hide')} aria-label={t('panel_hide')}>
+      <X size={14} />
+    </button>
+  )
+  const shown = (k: 'table' | 'details' | 'plot') => !panels[k]
 
   return (
     <>
@@ -285,7 +304,28 @@ export default function TiiView() {
       <div className="tii-view" ref={viewDiv}>
         <div className="tii-map" ref={mapDiv} />
         {(noDb || !hello?.location) && <div className="tii-msg">{noDb ? t('tii_no_db') : t('tii_no_location')}</div>}
-        <div className="tii-table" ref={tableDiv}>
+        {(!shown('table') || !shown('details') || !shown('plot')) && (
+          <div className="tii-chips">
+            {!shown('table') && (
+              <button className="chip" onClick={() => toggle('table')} title={t('tii_show_table')}>
+                <Eye size={13} /> {t('transmitters')}
+              </button>
+            )}
+            {!shown('details') && (
+              <button className="chip" onClick={() => toggle('details')} title={t('tii_show_details')}>
+                <Eye size={13} /> {t('ensemble')}
+              </button>
+            )}
+            {!shown('plot') && (
+              <button className="chip tii-chip-plot" onClick={() => toggle('plot')} title={t('tii_show_plot')}>
+                <Eye size={13} /> {t('tii')}
+              </button>
+            )}
+          </div>
+        )}
+        {/* (over the table's corner, not in it: the table scrolls sideways on a phone) */}
+        {shown('table') && hideBtn('table', 'tii-hide-table')}
+        <div className="tii-table" ref={tableDiv} hidden={!shown('table')}>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -326,7 +366,8 @@ export default function TiiView() {
             </table>
           </div>
         </div>
-        <div className="tii-details">
+        <div className="tii-details" hidden={!shown('details')}>
+          {hideBtn('details')}
           <div>
             {t('ensemble')}: <b>{ens.label ?? '-'}</b>
           </div>
@@ -370,7 +411,8 @@ export default function TiiView() {
           )}
           {ens.frequency ? <div className="hint">{mhz(ens.frequency)} MHz</div> : null}
         </div>
-        <div className="tii-plot">
+        <div className="tii-plot" hidden={!shown('plot')}>
+          {hideBtn('plot')}
           <TiiPlot pairs={pairs} />
         </div>
       </div>

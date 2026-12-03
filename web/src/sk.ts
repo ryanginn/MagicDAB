@@ -1174,4 +1174,9 @@ export const sk = {
   ann_log_on_air: "teraz vo vysielaní",
   scan_channels_found: "kanály s DAB",
   scan_stations: "stanice",
+  panel_hide: "Skryť",
+  tii_show_table: "Zobraziť zoznam vysielačov",
+  tii_show_details: "Zobraziť údaje multiplexu a vysielača",
+  tii_show_plot: "Zobraziť diagram TII",
+  svc_split_hint: "Ťahaním zmeníte šírku, dvojklik ju obnoví",
 }

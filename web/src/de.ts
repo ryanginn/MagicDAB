@@ -1174,4 +1174,9 @@ export const de = {
   ann_log_on_air: "jetzt auf Sendung",
   scan_channels_found: "Kanäle mit DAB",
   scan_stations: "Sender",
+  panel_hide: "Ausblenden",
+  tii_show_table: "Senderliste anzeigen",
+  tii_show_details: "Multiplex- und Senderdaten anzeigen",
+  tii_show_plot: "TII-Diagramm anzeigen",
+  svc_split_hint: "Ziehen ändert die Breite, Doppelklick setzt sie zurück",
 } as const

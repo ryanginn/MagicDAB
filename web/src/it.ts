@@ -1174,4 +1174,9 @@ export const it = {
   ann_log_on_air: "in onda ora",
   scan_channels_found: "canali con DAB",
   scan_stations: "stazioni",
+  panel_hide: "Nascondi",
+  tii_show_table: "Mostra l'elenco dei trasmettitori",
+  tii_show_details: "Mostra i dati del multiplex e del trasmettitore",
+  tii_show_plot: "Mostra il diagramma TII",
+  svc_split_hint: "Trascina per cambiare la larghezza, doppio clic per ripristinarla",
 }

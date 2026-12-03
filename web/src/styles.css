@@ -597,8 +597,23 @@ input[type='range'] {
 .service-view {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(330px, 1.25fr) minmax(260px, 1fr) minmax(240px, 1fr);
+  grid-template-columns: var(--svc-c1, minmax(330px, 1.25fr)) minmax(260px, 1fr) var(--svc-c3, minmax(240px, 1fr));
   min-height: 0;
+  position: relative;
+}
+
+/* (where two columns meet: dragged to move them, double-click for the layout's own) */
+.svc-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.svc-split:hover {
+  background: var(--divider-soft);
 }
 
 .pane {
@@ -992,6 +1007,10 @@ input[type='range'] {
 .slide-box {
   position: relative;
   width: 100%;
+  /* (a short screen: the texts under the slide stay in view) */
+  max-width: calc(50vh * 4 / 3);
+  margin-left: auto;
+  margin-right: auto;
   aspect-ratio: 4 / 3;
   background: var(--bg-dark);
   border-radius: 14px;
@@ -2521,6 +2540,52 @@ table.table {
   cursor: help;
 }
 
+/* (each panel over the map can be put away; what is away comes back from a chip) */
+.tii-hide {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  padding: 3px;
+  opacity: 0.7;
+}
+.tii-hide:hover {
+  opacity: 1;
+}
+.tii-hide-table {
+  top: 12px;
+  right: 12px;
+  z-index: 501;
+  background: var(--bg-light);
+}
+.tii-table th:last-child {
+  padding-right: 28px;
+}
+.tii-details {
+  padding-right: 28px;
+}
+.tii-chips {
+  position: absolute;
+  left: 50px;
+  top: 10px;
+  z-index: 500;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tii-chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 3px 10px;
+  border: none;
+  cursor: pointer;
+  background: var(--bg-light);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
 .tii-plot {
   position: absolute;
   left: 50px;
@@ -3064,7 +3129,7 @@ table.table {
 
 @media (max-width: 1150px) {
   .service-view {
-    grid-template-columns: minmax(320px, 1.2fr) minmax(260px, 1fr);
+    grid-template-columns: var(--svc-c1, minmax(320px, 1.2fr)) minmax(260px, 1fr);
   }
   .service-view .tree-pane {
     display: none;
@@ -3119,6 +3184,9 @@ table.table {
     grid-template-columns: 1fr;
     overflow: auto;
   }
+  .svc-split {
+    display: none;
+  }
   .service-view .pane {
     overflow: visible;
     border-right: none;
@@ -3135,8 +3203,14 @@ table.table {
   .tii-view .leaflet-top.leaflet-left {
     top: calc(var(--tii-table-h, 0px) + 10px);
   }
-  .tii-plot {
+  .tii-plot,
+  .tii-chips .tii-chip-plot {
     display: none;
+  }
+  .tii-chips {
+    top: auto;
+    left: 10px;
+    bottom: calc(var(--tii-attr-h, 18px) + 6px);
   }
   .volume {
     width: 70px;
