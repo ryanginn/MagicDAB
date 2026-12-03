@@ -110,6 +110,13 @@ struct FrameTime {
     recording: Duration,
 }
 
+/// Erasure decoding of DAB+ (MAGICDAB_ERASURES=0: off, for comparisons).
+fn erasures() -> bool {
+    use std::sync::OnceLock;
+    static V: OnceLock<bool> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("MAGICDAB_ERASURES").map(|v| v != "0").unwrap_or(true))
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignalInfo {
@@ -124,6 +131,8 @@ pub struct SignalInfo {
     pub freq_offset: f32,
     pub fib_total: u64,
     pub fib_errors: u64,
+    /// FIBs with errors read from the sum of their repeated receptions.
+    pub fib_recovered: u64,
     /// FIB error ratio over the last second.
     pub fib_error_rate: f32,
     /// Bit error ratio of the FIC before the Viterbi decoder, last second.
@@ -393,6 +402,10 @@ impl ActiveService {
     fn decode_listened(&mut self, msc: &[i8], pass: &Pass, took: &mut Took) {
         let (Some(dec), Some(audio)) = (self.subch.as_mut(), self.audio.as_mut()) else { return };
         let mut events = Vec::new();
+        // (the listened station of DAB+: what Reed-Solomon cannot correct is
+        // tried again with the bytes the Viterbi decoder was least sure of erased)
+        let margins = audio.wants_margins() && erasures();
+        dec.set_margins(margins);
         for c in 0..CIFS_PER_FRAME {
             let cif = &msc[c * CIF_BITS..(c + 1) * CIF_BITS];
             let t = Instant::now();
@@ -400,7 +413,7 @@ impl ActiveService {
             let t2 = Instant::now();
             took.channel += t2 - t;
             if let Some(data) = data {
-                audio.push(&data, &mut events);
+                audio.push_with_margins(&data, margins.then_some(dec.margins.as_slice()), &mut events);
                 for ev in events.drain(..) {
                     let key = self.key;
                     let e = match ev {
@@ -1147,6 +1160,7 @@ impl FrameSink for Core {
         self.signal.freq_offset = frame.freq_offset_hz;
         self.signal.fib_total = self.fic.fib_total;
         self.signal.fib_errors = self.fic.fib_errors;
+        self.signal.fib_recovered = self.fic.fib_recovered;
         self.signal.frames = self.frame_counter;
         if let (Some(a), Some(b)) = (self.fib_window.front(), self.fib_window.back()) {
             let total = b.0 - a.0;
@@ -1340,6 +1354,7 @@ impl Core {
         self.signal.freq_offset = 0.0;
         self.signal.fib_total = self.fic.fib_total;
         self.signal.fib_errors = self.fic.fib_errors;
+        self.signal.fib_recovered = self.fic.fib_recovered;
         self.signal.frames = self.frame_counter;
         if let (Some(a), Some(b)) = (self.fib_window.front(), self.fib_window.back()) {
             let total = b.0 - a.0;

@@ -167,6 +167,135 @@ impl ReedSolomon {
         Some(positions.len())
     }
 
+    /// Correct a codeword with the symbols at `erasures` (indices into `cw`)
+    /// known to be unreliable: their values do not count, and e errors besides
+    /// f erasures are corrected while 2e + f <= 10 (errors only: 5). Returns
+    /// the number of symbols changed, or `None` if uncorrectable.
+    pub fn decode_erasures(&self, cw: &mut [u8], erasures: &[usize]) -> Option<usize> {
+        let len = cw.len();
+        let f = erasures.len();
+        if f > NROOTS || erasures.iter().any(|&e| e >= len) {
+            return None;
+        }
+        if f == 0 {
+            return self.decode(cw);
+        }
+        let mut synd = [0u8; NROOTS];
+        for (j, s) in synd.iter_mut().enumerate() {
+            let a = self.exp[j];
+            let mut v = 0u8;
+            for &c in cw.iter() {
+                v = self.mul(v, a) ^ c;
+            }
+            *s = v;
+        }
+        // locator of the erasures: prod (1 - X x), X = alpha^degree
+        let loc = |idx: usize| self.exp[(len - 1 - idx) % 255];
+        let mut lambda = [0u8; NROOTS + 1];
+        lambda[0] = 1;
+        for (n, &e) in erasures.iter().enumerate() {
+            let x = loc(e);
+            for j in (1..=n + 1).rev() {
+                lambda[j] ^= self.mul(x, lambda[j - 1]);
+            }
+        }
+        // Berlekamp-Massey from the erasure locator on
+        let mut b = lambda;
+        let mut el = f;
+        for r in f..NROOTS {
+            let mut discr = 0u8;
+            for i in 0..=r {
+                if i <= NROOTS {
+                    discr ^= self.mul(lambda[i], synd[r - i]);
+                }
+            }
+            // b times x
+            let shifted = {
+                let mut t = [0u8; NROOTS + 1];
+                t[1..].copy_from_slice(&b[..NROOTS]);
+                t
+            };
+            if discr == 0 {
+                b = shifted;
+                continue;
+            }
+            let mut t = lambda;
+            for i in 0..=NROOTS {
+                t[i] ^= self.mul(discr, shifted[i]);
+            }
+            if 2 * el <= r + f {
+                el = r + 1 + f - el;
+                for i in 0..=NROOTS {
+                    b[i] = self.div(lambda[i], discr);
+                }
+            } else {
+                b = shifted;
+            }
+            lambda = t;
+        }
+        let deg = (0..=NROOTS).rev().find(|&i| lambda[i] != 0).unwrap_or(0);
+        if deg == 0 || 2 * (deg - f.min(deg)) + f > NROOTS {
+            return None;
+        }
+        // Chien search over the positions of the (shortened) codeword
+        let mut positions = Vec::with_capacity(deg);
+        for idx in 0..len {
+            let degree = len - 1 - idx;
+            let xinv = self.exp[(255 - degree % 255) % 255];
+            let mut v = 0u8;
+            let mut xp = 1u8;
+            for &c in lambda.iter().take(deg + 1) {
+                v ^= self.mul(c, xp);
+                xp = self.mul(xp, xinv);
+            }
+            if v == 0 {
+                positions.push(idx);
+            }
+        }
+        if positions.len() != deg {
+            return None;
+        }
+        let mut omega = [0u8; NROOTS];
+        for i in 0..NROOTS {
+            let mut v = 0u8;
+            for j in 0..=i.min(deg) {
+                v ^= self.mul(synd[i - j], lambda[j]);
+            }
+            omega[i] = v;
+        }
+        let mut changed = 0;
+        for &idx in &positions {
+            let degree = len - 1 - idx;
+            let x = self.exp[degree % 255];
+            let xinv = self.exp[(255 - degree % 255) % 255];
+            let mut num = 0u8;
+            let mut xp = 1u8;
+            for &o in omega.iter() {
+                num ^= self.mul(o, xp);
+                xp = self.mul(xp, xinv);
+            }
+            let mut den = 0u8;
+            let mut i = 1;
+            while i <= deg {
+                let mut p = 1u8;
+                for _ in 0..(i - 1) {
+                    p = self.mul(p, xinv);
+                }
+                den ^= self.mul(lambda[i], p);
+                i += 2;
+            }
+            if den == 0 {
+                return None;
+            }
+            let e = self.mul(x, self.div(num, den));
+            if e != 0 {
+                changed += 1;
+            }
+            cw[idx] ^= e;
+        }
+        Some(changed)
+    }
+
     /// Systematic encoder (used by tests): `cw[..len-10]` data, parity written to the end.
     pub fn encode(&self, cw: &mut [u8]) {
         let len = cw.len();
@@ -225,5 +354,41 @@ mod tests {
         }
         let r = rs.decode(&mut c);
         assert!(r.is_none() || c != orig);
+    }
+
+    #[test]
+    fn corrects_errors_and_erasures_up_to_ten_parity_symbols() {
+        let rs = ReedSolomon::new();
+        let mut seed = 5u32;
+        let mut rnd = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 8) as usize % n
+        };
+        for _ in 0..300 {
+            let mut cw = [0u8; 120];
+            for b in cw.iter_mut().take(110) {
+                *b = rnd(256) as u8;
+            }
+            rs.encode(&mut cw);
+            let orig = cw;
+            let f = rnd(11);
+            let e = rnd((10 - f) / 2 + 1);
+            // distinct positions: the first f erased (some of them right after all), then e errors
+            let mut pos: Vec<usize> = Vec::new();
+            while pos.len() < f + e {
+                let p = rnd(120);
+                if !pos.contains(&p) {
+                    pos.push(p);
+                }
+            }
+            let mut c = orig;
+            for (n, &p) in pos.iter().enumerate() {
+                if n >= f || rnd(3) > 0 {
+                    c[p] ^= 1 + rnd(255) as u8;
+                }
+            }
+            assert!(rs.decode_erasures(&mut c, &pos[..f]).is_some(), "{e} errors, {f} erasures");
+            assert_eq!(c, orig, "{e} errors, {f} erasures");
+        }
     }
 }

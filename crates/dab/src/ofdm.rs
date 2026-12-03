@@ -384,6 +384,8 @@ pub struct OfdmDemodulator {
     sro_len: f32,
     sro_frames: u32,
     sro_on: bool,
+    /// A fixed correction (ppm, MAGICDAB_SRO_PPM) instead of the measured one, for comparisons.
+    sro_fixed: Option<f32>,
     sro_acc: Complex32,
     sro_w4: Vec<Complex32>,
     sro_logged: f32,
@@ -477,6 +479,7 @@ impl OfdmDemodulator {
             sro_avg: Complex32::new(0.0, 0.0),
             sro_len: 0.0,
             sro_frames: 0,
+            sro_fixed: std::env::var("MAGICDAB_SRO_PPM").ok().and_then(|v| v.parse().ok()),
             sro_on: false,
             sro_acc: Complex32::new(0.0, 0.0),
             sro_w4: vec![Complex32::new(0.0, 0.0); K],
@@ -571,6 +574,11 @@ impl OfdmDemodulator {
     /// into the slope corrected.
     fn update_sro(&mut self, freq_offset_hz: f32) {
         let acc = std::mem::replace(&mut self.sro_acc, Complex32::new(0.0, 0.0));
+        if let Some(ppm) = self.sro_fixed {
+            self.sro_on = ppm != 0.0;
+            self.sro_slope = 2.0 * PI * T_S as f32 * ppm * 1e-6 / T_U as f32;
+            return;
+        }
         if !self.sro || acc.norm() <= 0.0 || self.snr < SRO_MIN_SNR_DB {
             return;
         }

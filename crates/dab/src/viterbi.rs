@@ -14,7 +14,15 @@ pub struct Viterbi {
     /// polynomial of the code has its first and last tap (see decode).
     outputs: [u8; 32],
     decisions: Vec<u64>,
+    /// Per step and state: how far the two paths into the state were apart
+    /// (decode_reliable only).
+    margins: Vec<[i16; STATES]>,
 }
+
+/// Steps after a bit within which the paths that differ in it meet again:
+/// error events of this code mostly end within this, so the closest call in
+/// the window is how sure the decoder was of the bit.
+const RELIABILITY_WINDOW: usize = 24;
 
 impl Default for Viterbi {
     fn default() -> Self {
@@ -43,7 +51,7 @@ impl Viterbi {
         for (i, out) in outputs.iter_mut().enumerate() {
             *out = output_bits(2 * i as u8);
         }
-        Viterbi { outputs, decisions: Vec::new() }
+        Viterbi { outputs, decisions: Vec::new(), margins: Vec::new() }
     }
 
     /// Decode `soft` (length 4 * (n + 6)) into `n` bits. The encoder is
@@ -63,10 +71,27 @@ impl Viterbi {
     /// apart), so they need no normalisation; the states not reachable yet
     /// start 8192 below state 0 instead of minus infinity.
     pub fn decode(&mut self, soft: &[i8], out: &mut Vec<u8>) {
+        self.run::<false>(soft, out, &mut Vec::new());
+    }
+
+    /// Decode like `decode`, and how sure of each byte of the output (8 bits
+    /// each) the decoder was: the smallest margin between the surviving path
+    /// and its rival over the steps where a wrong bit would be decided
+    /// (0: a toss-up). Bytes to erase for Reed-Solomon decoding.
+    pub fn decode_reliable(&mut self, soft: &[i8], out: &mut Vec<u8>, byte_margins: &mut Vec<u16>) {
+        self.run::<true>(soft, out, byte_margins);
+    }
+
+    fn run<const MARGINS: bool>(&mut self, soft: &[i8], out: &mut Vec<u8>, byte_margins: &mut Vec<u16>) {
         let steps = soft.len() / 4;
         out.clear();
+        byte_margins.clear();
         if steps < 6 {
             return;
+        }
+        if MARGINS {
+            self.margins.clear();
+            self.margins.reserve(steps);
         }
         let mut m = [-8192i16; STATES];
         m[0] = 0;
@@ -109,17 +134,38 @@ impl Viterbi {
                 dec |= (t as u64) << i;
             }
             self.decisions.push(dec);
+            if MARGINS {
+                let mut g = [0i16; STATES];
+                for i in 0..32 {
+                    g[i] = odd[i].wrapping_sub(b[i]).wrapping_sub(even[i].wrapping_add(b[i])).wrapping_abs();
+                    g[i + 32] = odd[i].wrapping_add(b[i]).wrapping_sub(even[i].wrapping_sub(b[i])).wrapping_abs();
+                }
+                self.margins.push(g);
+            }
         }
 
         // trace back from state 0 (terminated trellis)
         let mut bits = vec![0u8; steps];
+        let mut path = if MARGINS { vec![0u16; steps] } else { Vec::new() };
         let mut state = 0usize;
         for step in (0..steps).rev() {
             bits[step] = (state >> 5) as u8;
+            if MARGINS {
+                path[step] = self.margins[step][state].max(0) as u16;
+            }
             let b = ((self.decisions[step] >> state) & 1) as usize;
             state = ((state << 1) & 0x3f) | b;
         }
         out.extend_from_slice(&bits[..steps - 6]);
+        if MARGINS {
+            // a bit: the closest call from its step on through the window
+            let n = steps - 6;
+            let mut bit = vec![0u16; n];
+            for (t, m) in bit.iter_mut().enumerate() {
+                *m = path[t..(t + RELIABILITY_WINDOW).min(steps)].iter().copied().min().unwrap_or(0);
+            }
+            byte_margins.extend(bit.chunks(8).map(|c| c.iter().copied().min().unwrap_or(0)));
+        }
     }
 }
 
@@ -355,5 +401,38 @@ mod tests {
         let mut out = Vec::new();
         v.decode(&soft, &mut out);
         assert_eq!(out, bits);
+    }
+
+    #[test]
+    fn the_wrong_bytes_are_the_least_sure_ones() {
+        let mut seed = 777u32;
+        let mut uniform = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 8) as f32 / (1 << 24) as f32
+        };
+        let bits: Vec<u8> = (0..40_000).map(|_| (uniform() * 2.0) as u8).collect();
+        let coded = encode(&bits);
+        // noise for the mother code at about 1.5 dB Eb/N0 (Es/N0 = 20^2 / (2 * 23^2)
+        // over four code bits): some bytes come out wrong
+        let soft: Vec<i8> = coded
+            .iter()
+            .map(|&b| {
+                let n: f32 = (0..12).map(|_| uniform()).sum::<f32>() - 6.0;
+                ((if b == 0 { 20.0 } else { -20.0 }) + 23.0 * n).round().clamp(-127.0, 127.0) as i8
+            })
+            .collect();
+        let mut v = Viterbi::new();
+        let (mut plain, mut out, mut margins) = (Vec::new(), Vec::new(), Vec::new());
+        v.decode(&soft, &mut plain);
+        v.decode_reliable(&soft, &mut out, &mut margins);
+        assert_eq!(out, plain);
+        assert_eq!(margins.len(), bits.len() / 8);
+        let wrong: Vec<usize> = (0..margins.len()).filter(|&i| out[i * 8..i * 8 + 8] != bits[i * 8..i * 8 + 8]).collect();
+        assert!(wrong.len() >= 10 && wrong.len() * 10 < margins.len(), "{} wrong bytes", wrong.len());
+        let mut sorted = margins.clone();
+        sorted.sort_unstable();
+        let tenth = sorted[sorted.len() / 10];
+        let caught = wrong.iter().filter(|&&i| margins[i] <= tenth).count();
+        assert!(caught * 10 >= wrong.len() * 6, "{caught} of {} wrong bytes among the least sure tenth", wrong.len());
     }
 }

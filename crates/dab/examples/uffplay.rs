@@ -125,6 +125,8 @@ fn main() {
     let mut started_services = sids.clone();
     let mut wav_data: Vec<i16> = Vec::new();
     let mut last_signal = None;
+    // (the mean SNR of the recording, while synchronised)
+    let (mut snr_sum, mut snr_n) = (0f64, 0u32);
     let mut tii_hist: BTreeMap<(u8, u8), (u32, f32)> = BTreeMap::new();
     // own SNR from TII next to the multiplex SNR, per code: (n, sum own, sum mux)
     let mut tii_snr: BTreeMap<(u8, u8), (u32, f64, f64)> = BTreeMap::new();
@@ -150,6 +152,10 @@ fn main() {
                                 );
                             }
                         }
+                    }
+                    if s.synced {
+                        snr_sum += s.snr as f64;
+                        snr_n += 1;
                     }
                     last_signal = Some(s)
                 }
@@ -300,13 +306,15 @@ fn main() {
     }
     if let Some(s) = &last_signal {
         println!(
-            "signal: synced={} snr={:.1} dB freq_offset={:.1} Hz FIBs={} errors={} ({:.2}%)",
+            "signal: synced={} snr={:.1} dB mean {:.2} dB freq_offset={:.1} Hz FIBs={} errors={} ({:.2}%) recovered={}",
             s.synced,
             s.snr,
+            snr_sum / snr_n.max(1) as f64,
             s.freq_offset,
             s.fib_total,
             s.fib_errors,
-            100.0 * s.fib_errors as f64 / s.fib_total.max(1) as f64
+            100.0 * s.fib_errors as f64 / s.fib_total.max(1) as f64,
+            s.fib_recovered
         );
     }
     if let Some(e) = &ensemble {
@@ -352,13 +360,14 @@ fn main() {
             if let Some(st) = stats.get(&s.sid) {
                 let fmt = formats.get(&s.sid);
                 println!(
-                    "      audio: {} {} Hz ch={} | superframes {} AU ok {} err {} | RS corrected {} ({} bits) uncorrectable {} / {} | out {:.1}s",
+                    "      audio: {} {} Hz ch={} | superframes {} AU ok {} err {} (erasures {}) | RS corrected {} ({} bits) uncorrectable {} / {} | out {:.1}s",
                     fmt.map(|f| f.codec.as_str()).unwrap_or("?"),
                     fmt.map(|f| f.sample_rate).unwrap_or(0),
                     fmt.map(|f| f.channels).unwrap_or(0),
                     st.superframes,
                     st.au_ok,
                     st.au_errors,
+                    st.au_from_erasures,
                     st.rs_corrected_bytes,
                     st.rs_corrected_bits,
                     st.rs_uncorrectable,

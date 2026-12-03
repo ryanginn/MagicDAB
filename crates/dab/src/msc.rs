@@ -21,6 +21,10 @@ pub struct SubchannelDecoder {
     prbs: Vec<u8>,
     viterbi: Viterbi,
     pub out: Vec<u8>,
+    /// How sure the Viterbi decoder was of each byte of `out`, if asked for
+    /// (`with_margins`): for erasure decoding of DAB+ superframes.
+    pub margins: Vec<u16>,
+    with_margins: bool,
 }
 
 impl SubchannelDecoder {
@@ -40,7 +44,17 @@ impl SubchannelDecoder {
             prbs: prbs(info),
             viterbi: Viterbi::new(),
             out: Vec::new(),
+            margins: Vec::new(),
+            with_margins: false,
         })
+    }
+
+    /// Also give the margins of the bytes (a little more work for the decoder).
+    pub fn set_margins(&mut self, on: bool) {
+        self.with_margins = on;
+        if !on {
+            self.margins.clear();
+        }
     }
 
     /// Feed one CIF worth of soft bits (55296 values). Returns the decoded
@@ -63,7 +77,11 @@ impl SubchannelDecoder {
             return None;
         }
         self.pattern.depuncture(&self.deinterleaved, &mut self.mother);
-        self.viterbi.decode(&self.mother, &mut self.bits);
+        if self.with_margins {
+            self.viterbi.decode_reliable(&self.mother, &mut self.bits, &mut self.margins);
+        } else {
+            self.viterbi.decode(&self.mother, &mut self.bits);
+        }
         for (b, p) in self.bits.iter_mut().zip(self.prbs.iter()) {
             *b ^= p;
         }
