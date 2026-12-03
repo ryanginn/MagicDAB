@@ -694,14 +694,18 @@ export default function App() {
   const closedBy = useStore((s) => s.closedBy)
   const uiUpdate = useStore((s) => s.uiUpdate)
   const station = useStore((s) => s.hello?.stationName)
-  const svcLabel = useStore((s) => playingService(s.ensemble, s.selected)?.label)
+  const svcLabel = useStore((s) => playingService(s.ensemble, s.selected)?.label?.trim())
+  const muxLabel = useStore((s) => (s.ensemble.valid ? s.ensemble.label?.trim() : undefined))
   // a private server and this browser gave no password (the program's own
   // window logs in with its token)
   const gated = useStore((s) => !!s.hello?.private && !s.admin && !s.tuner && !desktopToken)
 
+  // "station (multiplex), server" in the browser's tab
   useEffect(() => {
-    document.title = svcLabel ? `${svcLabel}, ${station ?? 'MagicDAB'}` : station ?? 'MagicDAB'
-  }, [svcLabel, station])
+    const server = station || 'MagicDAB'
+    const playing = svcLabel ? (muxLabel ? `${svcLabel} (${muxLabel})` : svcLabel) : muxLabel
+    document.title = playing ? `${playing}, ${server}` : server
+  }, [svcLabel, muxLabel, station])
 
   useEffect(() => {
     setSubscriptions({
