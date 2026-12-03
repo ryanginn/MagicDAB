@@ -48,10 +48,15 @@ impl Radio {
                         ber: s.fic_ber,
                         gain: dev.gain_index,
                         room: dev.gain_room,
+                        audio: self.last_audio.values().any(|t| t.elapsed() < Duration::from_secs(2)),
+                        fibs: s.fib_total.saturating_sub(s.fib_errors) + s.fib_recovered,
                     };
                     if let Some(c) = self.gain_seek.on_signal(report, Instant::now()) {
                         self.device.set_gain_ceiling(Some(c.index), c.jump);
                     }
+                }
+                if s.synced && self.first_sync.is_none() && self.scan.is_none() {
+                    self.first_sync = Some(self.tuned_at.elapsed());
                 }
                 if self.scan.is_none() && self.eti_input.is_none() && s.synced != self.signal.synced {
                     let ch = self.channel.clone().unwrap_or_default();
@@ -224,7 +229,21 @@ impl Radio {
                     self.streams_feed(key, &pcm);
                 }
                 let now = Instant::now();
-                if let Some(gap) = self.last_audio.insert(key, now).map(|t| now - t) {
+                let before = self.last_audio.insert(key, now);
+                if before.is_none() && !self.first_audio_logged && self.scan.is_none() {
+                    // how long a tuning takes to the audio (the gain control's doing, too)
+                    self.first_audio_logged = true;
+                    let gain = self.device.status().gain_db.map_or("-".to_string(), |g| format!("{g:.1} dB"));
+                    let sync = self.first_sync.map_or("-".to_string(), |d| format!("{:.1} s", d.as_secs_f32()));
+                    log::info!(
+                        "{}: audio of {} {:.1} s after tuning (synchronised after {sync}, gain {gain}, SNR {:.1} dB)",
+                        self.channel.as_deref().unwrap_or("?"),
+                        self.service_name(key.sid),
+                        self.tuned_at.elapsed().as_secs_f32(),
+                        self.signal.snr
+                    );
+                }
+                if let Some(gap) = before.map(|t| now - t) {
                     // (from half a second on, which a listener's buffer may not
                     // bridge, when someone listens: the dropouts the browsers
                     // report are then the server's, not the network's)

@@ -283,6 +283,8 @@ impl Radio {
         }
         self.last_audio.clear();
         self.sync_lost_at = None;
+        self.first_sync = None;
+        self.first_audio_logged = false;
         let Some(channel) = magicdab_dab::consts::canonical_channel(channel).map(str::to_string) else { return false };
         if self.fixed_channel.as_deref().is_some_and(|f| f != channel) {
             return false;

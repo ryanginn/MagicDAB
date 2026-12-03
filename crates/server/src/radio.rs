@@ -400,6 +400,10 @@ pub struct Radio {
     last_audio: HashMap<ServiceKey, Instant>,
     /// Synchronisation lost (logged when it comes back after a while).
     sync_lost_at: Option<Instant>,
+    /// Time from the tuning to the synchronisation, and whether the first
+    /// audio after it was logged.
+    first_sync: Option<Duration>,
+    first_audio_logged: bool,
     /// RadioDNS lookups per ensemble and service.
     radiodns_done: HashMap<(u16, u32), Instant>,
     /// When the programme information of a service was last asked of RadioDNS,
@@ -688,6 +692,8 @@ impl Radio {
             vis_wanted: Vec::new(),
             last_audio: HashMap::new(),
             sync_lost_at: None,
+            first_sync: None,
+            first_audio_logged: false,
             radiodns_done: HashMap::new(),
             radiodns_pi: HashMap::new(),
             logos_dirty: false,
