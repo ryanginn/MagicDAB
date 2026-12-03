@@ -763,8 +763,7 @@ function Receiver() {
 const GAIN_REST_MS = 400
 
 /** Gain works at once: it is listened to while being set. */
-function Gain() {
-  const t = useT()
+function useGain() {
   const saved = useStore((st) => st.settings?.settings?.gain)
   const state = useStore((st) => st.state)
   const [gain, setGain] = useState<any>(saved)
@@ -777,7 +776,7 @@ function Gain() {
   useEffect(() => {
     setGain(saved)
   }, [saved])
-  // (the settings left with the slider on its way)
+  // (the view left with the slider on its way)
   useEffect(
     () => () => {
       window.clearTimeout(rest.current)
@@ -785,7 +784,6 @@ function Gain() {
     },
     [],
   )
-  if (!gain) return null
   const gains = state?.device.gains ?? []
   const apply = (g: any) => {
     setGain(g)
@@ -804,39 +802,77 @@ function Gain() {
     window.clearTimeout(rest.current)
     rest.current = window.setTimeout(settle, GAIN_REST_MS)
   }
-  const index = sliding ?? gain.index
+  const setMode = (mode: string) => apply(mode === 'manual' ? { mode, index: state?.device.gainIndex ?? Math.floor(gains.length / 2) } : { mode })
+  // (a HackRF has no AGC of its own)
+  const hardware = state?.device.kind !== 'hackrf'
+  return { gain, gains, index: sliding ?? gain?.index, slide, settle, setMode, hardware }
+}
+
+type GainControl = ReturnType<typeof useGain>
+
+function GainMode({ g }: { g: GainControl }) {
+  const t = useT()
+  return (
+    <Choice
+      value={g.gain.mode}
+      options={[
+        ['software', t('gain_software')],
+        ...(g.hardware ? [['hardware', t('gain_hardware')] as [string, string]] : []),
+        ['manual', t('gain_manual')],
+      ]}
+      onChange={g.setMode}
+    />
+  )
+}
+
+function GainSlider({ g }: { g: GainControl }) {
+  return (
+    <div className="set-inline">
+      <input
+        type="range"
+        min={0}
+        max={g.gains.length - 1}
+        value={g.index}
+        onChange={(e) => g.slide(parseInt(e.target.value))}
+        onPointerUp={g.settle}
+        onKeyUp={g.settle}
+        onBlur={g.settle}
+      />
+      <span className="set-value">{g.gains[g.index]?.toFixed(1)} dB</span>
+    </div>
+  )
+}
+
+function Gain() {
+  const t = useT()
+  const g = useGain()
+  if (!g.gain) return null
   return (
     <Card title={t('set_card_gain')} note={t('set_gain_live')}>
       <Row label={t('gain_mode')}>
-        <Choice
-          value={gain.mode}
-          options={[
-            ['software', t('gain_software')],
-            // (a HackRF has no AGC of its own)
-            ...(state?.device.kind === 'hackrf' ? [] : [['hardware', t('gain_hardware')] as [string, string]]),
-            ['manual', t('gain_manual')],
-          ]}
-          onChange={(mode) => apply(mode === 'manual' ? { mode, index: state?.device.gainIndex ?? Math.floor(gains.length / 2) } : { mode })}
-        />
+        <GainMode g={g} />
       </Row>
-      {gain.mode === 'manual' && gains.length > 0 && (
+      {g.gain.mode === 'manual' && g.gains.length > 0 && (
         <Row label={t('set_gain_value')}>
-          <div className="set-inline">
-            <input
-              type="range"
-              min={0}
-              max={gains.length - 1}
-              value={index}
-              onChange={(e) => slide(parseInt(e.target.value))}
-              onPointerUp={settle}
-              onKeyUp={settle}
-              onBlur={settle}
-            />
-            <span className="set-value">{gains[index]?.toFixed(1)} dB</span>
-          </div>
+          <GainSlider g={g} />
         </Row>
       )}
     </Card>
+  )
+}
+
+/** The gain in one line (the signal view): for an admin, with a tuner. */
+export function GainBar() {
+  const t = useT()
+  const g = useGain()
+  const noTuner = useStore((st) => !!st.state?.noTuner)
+  if (!g.gain || noTuner) return null
+  return (
+    <div className="gain-bar">
+      <span className="hint">{t('gain_mode')}</span>
+      <GainMode g={g} />
+      {g.gain.mode === 'manual' && g.gains.length > 0 && <GainSlider g={g} />}
+    </div>
   )
 }
 

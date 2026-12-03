@@ -5,6 +5,8 @@ import { ViewHeader } from '../components/common'
 import { Kv } from './InfoView'
 import { useRates } from '../components/NowDetails'
 import type { RadioState } from '../types'
+import { ChannelRow } from './ServiceView'
+import { GainBar } from './SettingsView'
 
 const GRID = '#2e3046'
 const TEXT = '#c3c6dc'
@@ -565,6 +567,10 @@ export default function SignalView() {
     <>
       <ViewHeader />
       <div className="signal-view">
+        <div className="signal-controls">
+          <ChannelRow />
+          <GainBar />
+        </div>
         <div className="signal-top">
           <canvas ref={specRef} />
           <div className="plot-legend">

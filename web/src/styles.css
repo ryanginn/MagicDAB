@@ -2603,6 +2603,37 @@ table.table {
   height: 100%;
 }
 
+/* the channel and the gain, changed while looking at the signal */
+.signal-controls {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  background: var(--bg);
+}
+
+.signal-controls .chan-row {
+  padding: 6px 0 6px 12px;
+}
+
+.signal-controls .chan-row .freq {
+  flex: none;
+  min-width: 90px;
+}
+
+.gain-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.gain-bar .set-seg {
+  margin: 0;
+}
+
 .signal-top {
   flex: 3;
   min-height: 260px;
