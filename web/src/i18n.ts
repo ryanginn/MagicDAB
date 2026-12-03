@@ -11,6 +11,7 @@ import { nb } from './nb'
 import { da } from './da'
 import { sv } from './sv'
 import { bg } from './bg'
+import { ga } from './ga'
 
 const en = {
   nav_service: 'Listen',
@@ -2391,7 +2392,7 @@ const pl: Record<Key, string> = {
   svc_split_hint: 'Przeciągnij, by zmienić szerokość; dwuklik przywraca',
 }
 
-const dicts = { en, pl, de, nl, fr, cs, sk, it, es, hr, nb, da, sv, bg }
+const dicts = { en, pl, de, nl, fr, cs, sk, it, es, hr, nb, da, sv, bg, ga }
 
 /** The languages of the interface, by their own names (the choices in Settings and the setup). */
 export const LANGUAGES: [Lang, string][] = [
@@ -2401,6 +2402,7 @@ export const LANGUAGES: [Lang, string][] = [
   ['en', 'English'],
   ['es', 'Español'],
   ['fr', 'Français'],
+  ['ga', 'Gaeilge (Éireann)'],
   ['hr', 'Hrvatski'],
   ['it', 'Italiano'],
   ['nl', 'Nederlands'],
@@ -2437,6 +2439,7 @@ const weekdays = {
   da: ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'],
   sv: ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'],
   bg: ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота'],
+  ga: ['Dé Domhnaigh', 'Dé Luain', 'Dé Máirt', 'Dé Céadaoin', 'Déardaoin', 'Dé hAoine', 'Dé Sathairn'],
 }
 
 export function weekday(lang: Lang, d: number) {
