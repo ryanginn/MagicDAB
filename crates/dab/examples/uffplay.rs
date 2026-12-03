@@ -13,7 +13,7 @@
 use magicdab_dab::receiver::{ReceiverHandle, RxCommand, RxEvent, ServiceKey};
 use magicdab_dab::tables;
 use magicdab_dab::Complex32;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::time::Instant;
 
@@ -22,7 +22,7 @@ fn main() {
     env_logger::init();
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        eprintln!("usage: uffplay <file> [seconds] [--sid 0x...] [--wav out.wav] [--all]");
+        eprintln!("usage: uffplay <file> [seconds] [--sid 0x...] [--wav out.wav] [--all] [--skip s] [--awgn dB]");
         return;
     }
     let path = &args[1];
@@ -33,6 +33,9 @@ fn main() {
     let mut all = false;
     let mut only = false;
     let mut window: Option<(f64, f64)> = None;
+    let mut skip = 0f64;
+    // white noise added, its power in dB against the recording's (a weaker signal)
+    let mut awgn: Option<f32> = None;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -46,6 +49,14 @@ fn main() {
                 i += 1;
             }
             "--all" => all = true,
+            "--skip" => {
+                skip = args[i + 1].parse().unwrap();
+                i += 1;
+            }
+            "--awgn" => {
+                awgn = Some(args[i + 1].parse().unwrap());
+                i += 1;
+            }
             "--only" => only = true,
             "--window" => {
                 window = Some((args[i + 1].parse().unwrap(), args[i + 2].parse().unwrap()));
@@ -73,7 +84,8 @@ fn main() {
         0
     };
     use std::io::Seek;
-    f.seek(std::io::SeekFrom::Start(offset)).unwrap();
+    let skip_bytes = (skip * 2_048_000.0) as u64 * if s16 { 4 } else { 2 };
+    f.seek(std::io::SeekFrom::Start(offset + skip_bytes)).unwrap();
 
     let started = Instant::now();
     let rx = ReceiverHandle::start();
@@ -84,12 +96,21 @@ fn main() {
     for &s in &sids {
         rx.send(RxCommand::StartService(ServiceKey { sid: s, scids: 0 }));
     }
+    let mut first_audio: HashMap<u32, f64> = HashMap::new();
     let total_samples = (seconds * 2_048_000.0) as u64;
     let queue = rx.queue.clone();
     let reader = std::thread::spawn(move || {
         let mut buf = vec![0u8; 65536];
         let mut samples = Vec::with_capacity(32768);
         let mut sent = 0u64;
+        let mut noise_std: Option<f32> = None;
+        let mut rng = 0x9E37_79B9u32;
+        let mut uniform = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            (rng as f32 + 1.0) / (u32::MAX as f32 + 2.0)
+        };
         while sent < total_samples {
             let n = match f.read(&mut buf) {
                 Ok(0) | Err(_) => break,
@@ -105,6 +126,19 @@ fn main() {
             } else {
                 for c in buf[..n].chunks_exact(2) {
                     samples.push(Complex32::new((c[0] as f32 - 127.5) / 127.5, (c[1] as f32 - 127.5) / 127.5));
+                }
+            }
+            if let Some(db) = awgn {
+                let std = *noise_std.get_or_insert_with(|| {
+                    let p = samples.iter().map(|s| s.norm_sqr()).sum::<f32>() / samples.len().max(1) as f32;
+                    (p * 10f32.powf(db / 10.0) / 2.0).sqrt()
+                });
+                for s in samples.iter_mut() {
+                    // (Box-Muller: two normal values from two uniform ones)
+                    let (u1, u2) = (uniform(), uniform());
+                    let r = (-2.0 * u1.ln()).sqrt() * std;
+                    let a = std::f32::consts::TAU * u2;
+                    *s += Complex32::new(r * a.cos(), r * a.sin());
                 }
             }
             while queue.len() > 1_500_000 {
@@ -188,6 +222,13 @@ fn main() {
                     formats.insert(key.sid, format);
                 }
                 RxEvent::Stats { key, stats: s, frame } => {
+                    // (every 10 frames: the first access unit within a second)
+                    if s.au_ok > 0 {
+                        if let std::collections::hash_map::Entry::Vacant(e) = first_audio.entry(key.sid) {
+                            e.insert(frame as f64 * 0.096);
+                            println!("first audio {:04X} at frame {frame} ({:.1} s of signal)", key.sid, frame as f64 * 0.096);
+                        }
+                    }
                     if Some(key.sid) == sid {
                         stat_series.push((frame, s.clone()));
                     }
