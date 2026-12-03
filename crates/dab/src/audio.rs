@@ -41,8 +41,10 @@ pub struct AudioStats {
     pub rs_corrected_bits: u64,
     pub rs_uncorrectable: u64,
     pub rs_codewords: u64,
-    /// Access units read only thanks to erasure decoding (in au_ok).
+    /// Access units read only thanks to erasure decoding (in au_ok), and
+    /// codewords corrected with competing decodings of the Viterbi decoder.
     pub au_from_erasures: u64,
+    pub rs_list_codewords: u64,
     pub superframes: u64,
     pub audio_bytes: u64,
     pub pad_bytes: u64,
@@ -455,15 +457,22 @@ impl AudioDecoder {
 
     /// Feed one decoded logical frame of the sub-channel.
     pub fn push(&mut self, frame: &[u8], out: &mut Vec<ServiceEvent>) {
-        self.push_with_margins(frame, None, out);
+        self.push_soft(frame, None, None, out);
     }
 
-    /// `push` with how sure the Viterbi decoder was of each byte (DAB+:
-    /// erasure decoding of what Reed-Solomon cannot correct otherwise).
-    pub fn push_with_margins(&mut self, frame: &[u8], margins: Option<&[u16]>, out: &mut Vec<ServiceEvent>) {
+    /// `push` with how sure the Viterbi decoder was of each byte and its
+    /// competing decodings (DAB+: what Reed-Solomon cannot correct otherwise
+    /// is tried with erasures and with those).
+    pub fn push_soft(
+        &mut self,
+        frame: &[u8],
+        margins: Option<&[u16]>,
+        fixes: Option<&[crate::dabplus::ByteFix]>,
+        out: &mut Vec<ServiceEvent>,
+    ) {
         self.stats.frames += 1;
         match &mut self.kind {
-            Kind::DabPlus { .. } => self.push_dabplus(frame, margins, out),
+            Kind::DabPlus { .. } => self.push_dabplus(frame, margins, fixes, out),
             Kind::Mp2 { .. } => self.push_mp2(frame, out),
         }
     }
@@ -473,10 +482,16 @@ impl AudioDecoder {
         matches!(self.kind, Kind::DabPlus { .. })
     }
 
-    fn push_dabplus(&mut self, frame: &[u8], margins: Option<&[u16]>, out: &mut Vec<ServiceEvent>) {
+    fn push_dabplus(
+        &mut self,
+        frame: &[u8],
+        margins: Option<&[u16]>,
+        fixes: Option<&[crate::dabplus::ByteFix]>,
+        out: &mut Vec<ServiceEvent>,
+    ) {
         let mut aus: Vec<(AacFormat, Vec<u8>, bool)> = Vec::new();
         if let Kind::DabPlus { sf, .. } = &mut self.kind {
-            sf.push_with_margins(frame, margins, |fmt, au| aus.push((fmt, au.data.to_vec(), au.crc_ok)));
+            sf.push_soft(frame, margins, fixes, |fmt, au| aus.push((fmt, au.data.to_vec(), au.crc_ok)));
             let st = sf.stats;
             self.stats.au_ok = st.au_ok;
             self.stats.au_errors = st.au_errors;
@@ -485,6 +500,7 @@ impl AudioDecoder {
             self.stats.rs_uncorrectable = st.rs_uncorrectable;
             self.stats.rs_codewords = st.rs_codewords;
             self.stats.au_from_erasures = st.au_from_erasures;
+            self.stats.rs_list_codewords = st.rs_list_codewords;
             self.stats.superframes = st.superframes;
         }
         if self.pad_only {

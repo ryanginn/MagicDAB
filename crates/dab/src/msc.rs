@@ -25,7 +25,14 @@ pub struct SubchannelDecoder {
     /// (`with_margins`): for erasure decoding of DAB+ superframes.
     pub margins: Vec<u16>,
     with_margins: bool,
+    /// Competing decodings of a few bytes each (list Viterbi), if asked for
+    /// (`set_alternatives`, with the margins): for DAB+ superframes.
+    pub fixes: Vec<crate::dabplus::ByteFix>,
+    with_alternatives: bool,
 }
+
+/// Alternatives taken from one logical frame (the closest calls of the decoder).
+const ALTERNATIVES: usize = 48;
 
 impl SubchannelDecoder {
     pub fn new(subch: &Subchannel) -> Option<Self> {
@@ -46,7 +53,17 @@ impl SubchannelDecoder {
             out: Vec::new(),
             margins: Vec::new(),
             with_margins: false,
+            fixes: Vec::new(),
+            with_alternatives: false,
         })
+    }
+
+    /// Also give the competing decodings of the closest calls (with the margins).
+    pub fn set_alternatives(&mut self, on: bool) {
+        self.with_alternatives = on;
+        if !on {
+            self.fixes.clear();
+        }
     }
 
     /// Also give the margins of the bytes (a little more work for the decoder).
@@ -79,6 +96,21 @@ impl SubchannelDecoder {
         self.pattern.depuncture(&self.deinterleaved, &mut self.mother);
         if self.with_margins {
             self.viterbi.decode_reliable(&self.mother, &mut self.bits, &mut self.margins);
+            self.fixes.clear();
+            if self.with_alternatives {
+                // (bit flips to byte changes: the energy dispersal flips the same bits)
+                for alt in self.viterbi.alternatives(ALTERNATIVES) {
+                    let mut bytes: Vec<(u32, u8)> = Vec::new();
+                    for &f in &alt.flips {
+                        let (b, m) = (f / 8, 0x80u8 >> (f % 8));
+                        match bytes.last_mut() {
+                            Some(last) if last.0 == b => last.1 |= m,
+                            _ => bytes.push((b, m)),
+                        }
+                    }
+                    self.fixes.push(crate::dabplus::ByteFix { margin: alt.margin, bytes });
+                }
+            }
         } else {
             self.viterbi.decode(&self.mother, &mut self.bits);
         }

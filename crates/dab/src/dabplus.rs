@@ -70,11 +70,36 @@ pub struct DabPlusStats {
     /// and access units read from them (in au_ok).
     pub rs_erasure_codewords: u64,
     pub au_from_erasures: u64,
+    /// Codewords corrected with competing decodings of the Viterbi decoder.
+    pub rs_list_codewords: u64,
 }
 
+/// A competing decoding of a few bytes of a logical frame (list Viterbi):
+/// the bytes it changes (index in the frame, XOR) and how far the decoder's
+/// metric put it behind the decoded bytes.
+#[derive(Clone, Debug)]
+pub struct ByteFix {
+    pub margin: u16,
+    pub bytes: Vec<(u32, u8)>,
+}
+
+/// Competing decodings tried on a failed codeword: the closest ones that touch
+/// it, each alone, pairs of the closest few and the three closest together.
+const LIST_CANDIDATES: usize = 10;
+const LIST_PAIRS_OF: usize = 5;
+/// Every access unit has bytes in every codeword of its superframe: with more
+/// codewords failed than this, none comes out right however many are corrected,
+/// and trying only costs time (a hopeless multiplex: 3.4 times the CPU).
+const SOFT_MAX_FAILED: usize = 4;
+
 /// Bytes of a failed codeword erased, least sure first, in turn: each try leaves
-/// fewer errors correctable besides (2 e + f <= 10).
-const ERASE_TRIES: [usize; 5] = [2, 4, 6, 8, 10];
+/// fewer errors correctable besides (2 e + f <= 10), and the more erased, the
+/// likelier a codeword with more errors than that comes out "corrected" all
+/// the same (wrongly: about 0.2 % of such words at 2 erasures, 1.5 % at 4,
+/// 10 % at 6, 40 % at 8, all at 10). So 2 and 4 first, the competing decodings
+/// of the Viterbi decoder next, 6 and 8 last; never 10.
+const ERASE_TRIES: [usize; 2] = [2, 4];
+const ERASE_LAST: [usize; 2] = [6, 8];
 
 pub struct AccessUnit<'a> {
     pub data: &'a [u8],
@@ -94,6 +119,8 @@ pub struct SuperframeDecoder {
     window_margins: Vec<u16>,
     margins: Vec<u16>,
     erased: Vec<u8>,
+    /// The competing decodings of each logical frame in the window.
+    window_fixes: std::collections::VecDeque<Vec<ByteFix>>,
     pub format: Option<AacFormat>,
     pub stats: DabPlusStats,
 }
@@ -112,42 +139,133 @@ impl SuperframeDecoder {
             window_margins: Vec::with_capacity(frame_len * 5),
             margins: vec![u16::MAX; frame_len * 5],
             erased: Vec::new(),
+            window_fixes: std::collections::VecDeque::new(),
             format: None,
             stats: DabPlusStats::default(),
         }
     }
 
     /// Codewords that failed rs_correct, corrected again in a copy of the
-    /// superframe (`erased`) with their least sure bytes erased. False if none
-    /// was (no margins known, or none corrected).
+    /// superframe (`erased`): with their 2 or 4 least sure bytes erased, else
+    /// with competing decodings of the Viterbi decoder put in (and a few
+    /// erasures besides), else with 6 or 8 erased (ERASE_TRIES). False if none
+    /// was (nothing known about the bytes, or none corrected). Access units are
+    /// taken from the copy only where their CRC holds there and failed in the
+    /// superframe.
     fn erasure_correct(&mut self, failed: &[usize], count_stats: bool) -> bool {
-        if failed.is_empty() || self.margins.iter().all(|&m| m == u16::MAX) {
+        let have_margins = self.margins.iter().any(|&m| m != u16::MAX);
+        let have_fixes = self.window_fixes.iter().any(|f| !f.is_empty());
+        if failed.is_empty() || failed.len() > SOFT_MAX_FAILED || !(have_margins || have_fixes) {
             return false;
         }
         let s = self.frame_len / 24;
         self.erased.clear();
         self.erased.extend_from_slice(&self.sf);
+        // the competing decodings by codeword: (margin, [(position, XOR)])
+        type Cand = (u16, Vec<(usize, u8)>);
+        let mut by_cw: Vec<Vec<Cand>> = vec![Vec::new(); if have_fixes { s } else { 0 }];
+        if have_fixes {
+            for (slot, fixes) in self.window_fixes.iter().enumerate() {
+                for fix in fixes {
+                    let mut parts: Vec<(usize, Vec<(usize, u8)>)> = Vec::new();
+                    for &(b, x) in &fix.bytes {
+                        let p = slot * self.frame_len + b as usize;
+                        if p >= 120 * s {
+                            continue;
+                        }
+                        let (j, k) = (p % s, p / s);
+                        match parts.iter_mut().find(|q| q.0 == j) {
+                            Some(q) => q.1.push((k, x)),
+                            None => parts.push((j, vec![(k, x)])),
+                        }
+                    }
+                    for (j, bytes) in parts {
+                        by_cw[j].push((fix.margin, bytes));
+                    }
+                }
+            }
+        }
         let mut any = false;
         let mut order: Vec<usize> = Vec::with_capacity(120);
         for &j in failed {
+            let mut cw0 = [0u8; 120];
+            for (k, c) in cw0.iter_mut().enumerate() {
+                *c = self.erased[j + s * k];
+            }
             order.clear();
             order.extend(0..120);
             order.sort_by_key(|&k| self.margins[j + s * k]);
-            let mut cw = [0u8; 120];
-            for f in ERASE_TRIES {
-                for k in 0..120 {
-                    cw[k] = self.erased[j + s * k];
-                }
-                if self.rs.decode_erasures(&mut cw, &order[..f]).is_some() {
-                    for k in 0..120 {
-                        self.erased[j + s * k] = cw[k];
+            let mut done: Option<([u8; 120], bool)> = None;
+            if have_margins {
+                for f in ERASE_TRIES {
+                    let mut cw = cw0;
+                    if self.rs.decode_erasures(&mut cw, &order[..f]).is_some() {
+                        done = Some((cw, false));
+                        break;
                     }
-                    if count_stats {
+                }
+            }
+            if done.is_none() && have_fixes {
+                let mut cands = std::mem::take(&mut by_cw[j]);
+                cands.sort_by_key(|c| c.0);
+                cands.truncate(LIST_CANDIDATES);
+                let mut subsets: Vec<Vec<usize>> = (0..cands.len()).map(|a| vec![a]).collect();
+                let few = cands.len().min(LIST_PAIRS_OF);
+                for a in 0..few {
+                    for b in a + 1..few {
+                        subsets.push(vec![a, b]);
+                    }
+                }
+                if cands.len() >= 3 {
+                    subsets.push(vec![0, 1, 2]);
+                }
+                'subsets: for subset in subsets {
+                    let mut cw = cw0;
+                    let mut touched = [false; 120];
+                    for &c in &subset {
+                        for &(k, x) in &cands[c].1 {
+                            cw[k] ^= x;
+                            touched[k] = true;
+                        }
+                    }
+                    let mut tried = cw;
+                    if self.rs.decode(&mut tried).is_some() {
+                        done = Some((tried, true));
+                        break;
+                    }
+                    if have_margins {
+                        for f in ERASE_TRIES {
+                            let erase: Vec<usize> = order.iter().copied().filter(|&k| !touched[k]).take(f).collect();
+                            let mut tried = cw;
+                            if self.rs.decode_erasures(&mut tried, &erase).is_some() {
+                                done = Some((tried, true));
+                                break 'subsets;
+                            }
+                        }
+                    }
+                }
+            }
+            if done.is_none() && have_margins {
+                for f in ERASE_LAST {
+                    let mut cw = cw0;
+                    if self.rs.decode_erasures(&mut cw, &order[..f]).is_some() {
+                        done = Some((cw, false));
+                        break;
+                    }
+                }
+            }
+            if let Some((cw, list)) = done {
+                for (k, &c) in cw.iter().enumerate() {
+                    self.erased[j + s * k] = c;
+                }
+                if count_stats {
+                    if list {
+                        self.stats.rs_list_codewords += 1;
+                    } else {
                         self.stats.rs_erasure_codewords += 1;
                     }
-                    any = true;
-                    break;
                 }
+                any = true;
             }
         }
         any
@@ -192,20 +310,34 @@ impl SuperframeDecoder {
     /// Feed one logical frame (bitrate * 3 bytes); `on_au` receives the access
     /// units of every complete superframe.
     pub fn push(&mut self, frame: &[u8], on_au: impl FnMut(AacFormat, AccessUnit)) {
-        self.push_with_margins(frame, None, on_au);
+        self.push_soft(frame, None, None, on_au);
+    }
+
+    /// `push_soft` without competing decodings.
+    pub fn push_with_margins(&mut self, frame: &[u8], margins: Option<&[u16]>, on_au: impl FnMut(AacFormat, AccessUnit)) {
+        self.push_soft(frame, margins, None, on_au);
     }
 
     /// `push` with how sure the Viterbi decoder was of each byte of the frame
-    /// (Viterbi::decode_reliable): codewords Reed-Solomon cannot correct are
-    /// tried again with their least sure bytes erased.
-    pub fn push_with_margins(&mut self, frame: &[u8], margins: Option<&[u16]>, mut on_au: impl FnMut(AacFormat, AccessUnit)) {
+    /// (Viterbi::decode_reliable) and its competing decodings (list Viterbi):
+    /// codewords Reed-Solomon cannot correct are tried again with their least
+    /// sure bytes erased, then with the competing decodings put in.
+    pub fn push_soft(
+        &mut self,
+        frame: &[u8],
+        margins: Option<&[u16]>,
+        fixes: Option<&[ByteFix]>,
+        mut on_au: impl FnMut(AacFormat, AccessUnit),
+    ) {
         if frame.len() != self.frame_len {
             return;
         }
         if self.window.len() == 5 * self.frame_len {
             self.window.drain(..self.frame_len);
             self.window_margins.drain(..self.frame_len);
+            self.window_fixes.pop_front();
         }
+        self.window_fixes.push_back(fixes.map(|f| f.to_vec()).unwrap_or_default());
         self.window.extend_from_slice(frame);
         match margins {
             Some(m) if m.len() == frame.len() => self.window_margins.extend_from_slice(m),
@@ -399,6 +531,47 @@ mod tests {
         assert_eq!(fixed[0].1, sf[5..218]);
         assert_eq!(fixed[1].1, sf[220..438]);
         assert_eq!((stats.rs_erasure_codewords, stats.au_from_erasures), (1, 2));
+    }
+
+    #[test]
+    fn a_codeword_past_erasures_is_read_with_competing_decodings_put_in() {
+        let sf = superframe();
+        // 8 wrong bytes in codeword 1 (sf index 1 + 4 k), none of them less sure
+        // than the others: erasures alone do not find them
+        let ks = [20usize, 22, 30, 40, 60, 70, 80, 90];
+        let mut bad = sf.clone();
+        for &k in &ks {
+            bad[1 + 4 * k] ^= 0x5A;
+        }
+        let margins = vec![1000u16; bad.len()];
+        // competing decodings by frame: two right ones (two wrong bytes each)
+        // and decoys, closer calls than some of the right ones
+        let at = |p: usize| (p % 96) as u32;
+        let mut fixes: Vec<Vec<ByteFix>> = vec![Vec::new(); 5];
+        fixes[0].push(ByteFix { margin: 7, bytes: vec![(at(81), 0x5A), (at(89), 0x5A)] });
+        fixes[1].push(ByteFix { margin: 8, bytes: vec![(at(121), 0x5A), (at(161), 0x5A)] });
+        fixes[2].push(ByteFix { margin: 5, bytes: vec![(at(201), 0x11)] });
+        fixes[3].push(ByteFix { margin: 6, bytes: vec![(at(305), 0x22)] });
+        fixes[4].push(ByteFix { margin: 30, bytes: vec![(at(405), 0x33)] });
+        fixes[4].push(ByteFix { margin: 31, bytes: vec![(at(409), 0x44)] });
+        let run = |with: bool| {
+            let mut d = SuperframeDecoder::new(32);
+            let mut got = Vec::new();
+            for f in 0..5 {
+                let fx = with.then_some(fixes[f].as_slice());
+                d.push_soft(&bad[f * 96..(f + 1) * 96], Some(&margins[f * 96..(f + 1) * 96]), fx, |_, au| {
+                    got.push((au.crc_ok, au.data.to_vec()))
+                });
+            }
+            (got, d.stats)
+        };
+        let (plain, _) = run(false);
+        assert!(plain.iter().all(|(ok, _)| !ok));
+        let (fixed, stats) = run(true);
+        assert!(fixed.iter().all(|(ok, _)| *ok), "{stats:?}");
+        assert_eq!(fixed[0].1, sf[5..218]);
+        assert_eq!(fixed[1].1, sf[220..438]);
+        assert_eq!(stats.rs_list_codewords, 1);
     }
 
     #[test]

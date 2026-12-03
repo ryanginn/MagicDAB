@@ -360,7 +360,7 @@ fn main() {
             if let Some(st) = stats.get(&s.sid) {
                 let fmt = formats.get(&s.sid);
                 println!(
-                    "      audio: {} {} Hz ch={} | superframes {} AU ok {} err {} (erasures {}) | RS corrected {} ({} bits) uncorrectable {} / {} | out {:.1}s",
+                    "      audio: {} {} Hz ch={} | superframes {} AU ok {} err {} (erasures {}, list codewords {}) | RS corrected {} ({} bits) uncorrectable {} / {} | out {:.1}s",
                     fmt.map(|f| f.codec.as_str()).unwrap_or("?"),
                     fmt.map(|f| f.sample_rate).unwrap_or(0),
                     fmt.map(|f| f.channels).unwrap_or(0),
@@ -368,6 +368,7 @@ fn main() {
                     st.au_ok,
                     st.au_errors,
                     st.au_from_erasures,
+                    st.rs_list_codewords,
                     st.rs_corrected_bytes,
                     st.rs_corrected_bits,
                     st.rs_uncorrectable,

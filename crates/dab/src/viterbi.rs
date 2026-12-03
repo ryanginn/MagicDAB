@@ -15,9 +15,26 @@ pub struct Viterbi {
     outputs: [u8; 32],
     decisions: Vec<u64>,
     /// Per step and state: how far the two paths into the state were apart
-    /// (decode_reliable only).
+    /// (decode_reliable only), and along the decoded path its state and that
+    /// margin per step (for `alternatives`).
     margins: Vec<[i16; STATES]>,
+    path_states: Vec<u8>,
+    path_margins: Vec<u16>,
 }
+
+/// A competing path where the decoder made a close call (list Viterbi): the
+/// output bits in which it differs from the decoded one, and how far its
+/// metric was behind (the margin where the two met again). The second best
+/// path through the whole trellis is the alternative with the least margin.
+#[derive(Clone, Debug)]
+pub struct Alternative {
+    pub margin: u16,
+    pub flips: Vec<u32>,
+}
+
+/// Steps back an alternative may run before it has to meet the decoded path
+/// again (error events of this code are mostly much shorter).
+const MAX_EVENT: usize = 64;
 
 /// Steps after a bit within which the paths that differ in it meet again:
 /// error events of this code mostly end within this, so the closest call in
@@ -51,7 +68,7 @@ impl Viterbi {
         for (i, out) in outputs.iter_mut().enumerate() {
             *out = output_bits(2 * i as u8);
         }
-        Viterbi { outputs, decisions: Vec::new(), margins: Vec::new() }
+        Viterbi { outputs, decisions: Vec::new(), margins: Vec::new(), path_states: Vec::new(), path_margins: Vec::new() }
     }
 
     /// Decode `soft` (length 4 * (n + 6)) into `n` bits. The encoder is
@@ -147,17 +164,24 @@ impl Viterbi {
         // trace back from state 0 (terminated trellis)
         let mut bits = vec![0u8; steps];
         let mut path = if MARGINS { vec![0u16; steps] } else { Vec::new() };
+        if MARGINS {
+            self.path_states.clear();
+            self.path_states.resize(steps, 0);
+        }
         let mut state = 0usize;
         for step in (0..steps).rev() {
             bits[step] = (state >> 5) as u8;
             if MARGINS {
                 path[step] = self.margins[step][state].max(0) as u16;
+                self.path_states[step] = state as u8;
             }
             let b = ((self.decisions[step] >> state) & 1) as usize;
             state = ((state << 1) & 0x3f) | b;
         }
         out.extend_from_slice(&bits[..steps - 6]);
         if MARGINS {
+            self.path_margins.clear();
+            self.path_margins.extend_from_slice(&path);
             // a bit: the closest call from its step on through the window
             let n = steps - 6;
             let mut bit = vec![0u16; n];
@@ -166,6 +190,60 @@ impl Viterbi {
             }
             byte_margins.extend(bit.chunks(8).map(|c| c.iter().copied().min().unwrap_or(0)));
         }
+    }
+}
+
+impl Viterbi {
+    /// Up to `max` competing paths of the last `decode_reliable`, closest
+    /// first: at each of the closest calls along the decoded path, the losing
+    /// branch traced back until it meets the decoded path again.
+    pub fn alternatives(&self, max: usize) -> Vec<Alternative> {
+        let steps = self.path_states.len();
+        if steps < 7 || self.path_margins.len() != steps || self.decisions.len() < steps {
+            return Vec::new();
+        }
+        let n = steps - 6;
+        let mut order: Vec<usize> = (1..steps).collect();
+        order.sort_by_key(|&t| self.path_margins[t]);
+        let mut found: Vec<Alternative> = Vec::new();
+        for t in order {
+            if found.len() >= max {
+                break;
+            }
+            let s = self.path_states[t] as usize;
+            let b = ((self.decisions[t] >> s) & 1) as usize;
+            // the losing branch into state s at step t: its state at step t - 1
+            let mut c = ((s << 1) & 0x3f) | (b ^ 1);
+            let mut flips = Vec::new();
+            let mut merged = false;
+            for u in (0..t).rev() {
+                if t - u > MAX_EVENT {
+                    break;
+                }
+                let own = self.path_states[u] as usize;
+                if c == own {
+                    merged = true;
+                    break;
+                }
+                if (c >> 5) != (own >> 5) && u < n {
+                    flips.push(u as u32);
+                }
+                c = ((c << 1) & 0x3f) | ((self.decisions[u] >> c) & 1) as usize;
+                // (before the first step both paths start in state 0)
+                if u == 0 {
+                    merged = c == 0;
+                }
+            }
+            if !merged || flips.is_empty() {
+                continue;
+            }
+            flips.reverse();
+            if found.iter().any(|a| a.flips == flips) {
+                continue;
+            }
+            found.push(Alternative { margin: self.path_margins[t], flips });
+        }
+        found
     }
 }
 
@@ -401,6 +479,42 @@ mod tests {
         let mut out = Vec::new();
         v.decode(&soft, &mut out);
         assert_eq!(out, bits);
+    }
+
+    #[test]
+    fn the_alternatives_of_a_noisy_decode_often_put_its_errors_right() {
+        let mut seed = 4242u32;
+        let mut uniform = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 8) as f32 / (1 << 24) as f32
+        };
+        let bits: Vec<u8> = (0..20_000).map(|_| (uniform() * 2.0) as u8).collect();
+        let coded = encode(&bits);
+        let soft: Vec<i8> = coded
+            .iter()
+            .map(|&b| {
+                let n: f32 = (0..12).map(|_| uniform()).sum::<f32>() - 6.0;
+                ((if b == 0 { 20.0 } else { -20.0 }) + 23.0 * n).round().clamp(-127.0, 127.0) as i8
+            })
+            .collect();
+        let mut v = Viterbi::new();
+        let (mut out, mut margins) = (Vec::new(), Vec::new());
+        v.decode_reliable(&soft, &mut out, &mut margins);
+        let alts = v.alternatives(400);
+        assert!(alts.windows(2).all(|w| w[0].margin <= w[1].margin));
+        assert!(alts.iter().all(|a| !a.flips.is_empty() && a.flips.iter().all(|&f| (f as usize) < bits.len())));
+        // error events of the decode: runs of wrong bits less than 7 apart
+        let wrong: Vec<u32> = (0..bits.len()).filter(|&i| out[i] != bits[i]).map(|i| i as u32).collect();
+        let mut events: Vec<Vec<u32>> = Vec::new();
+        for w in wrong {
+            match events.last_mut() {
+                Some(e) if w - e.last().unwrap() < 7 => e.push(w),
+                _ => events.push(vec![w]),
+            }
+        }
+        assert!(events.len() >= 5, "{} error events", events.len());
+        let fixed = events.iter().filter(|e| alts.iter().any(|a| &a.flips == *e)).count();
+        assert!(fixed * 2 >= events.len(), "{fixed} of {} error events among the alternatives", events.len());
     }
 
     #[test]
