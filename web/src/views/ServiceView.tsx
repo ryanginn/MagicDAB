@@ -405,12 +405,17 @@ function ServicePanel({ svc }: { svc?: Service }) {
   const linkInfo = useStore((s) => s.linkInfo)
   const slideLogo = useSlideLogoUrl(svc?.sid)
   const parentLabel = useStore((s) => (svc?.scids ? findService(s.ensemble, svc.sid)?.label : undefined))
+  // The multiplex arrives with errors in its FIC (better protected than any
+  // station): a station without audio is too weak, not without it. A weak one
+  // often gets no superframe at all, so no audio units either (03.12: the
+  // encoder was blamed for a multiplex at 1 dB SNR).
+  const weakSignal = useStore((s) => !!s.signal && (s.signal.fibErrorRate > 0.01 || (s.signal.ficBer ?? 0) > 0.05))
   // the sub-channel comes (about 4 s of it), not one audio unit decoded
   const st = data?.stats
-  const noAudio = !!st && st.frames > 160 && st.auOk + st.auErrors === 0
+  const noAudio = !!st && st.frames > 160 && st.auOk + st.auErrors === 0 && !weakSignal
   // audio units come, but not one survived the error correction (a weak
   // signal, also in a DX recording of one): the silence explained
-  const tooWeak = !!st && st.frames > 160 && st.auOk === 0 && st.auErrors > 0
+  const tooWeak = !!st && st.frames > 160 && st.auOk === 0 && (st.auErrors > 0 || weakSignal)
   const linkFm = !!svc && linkInfo?.sid === svc.sid && linkInfo.source === 'fm'
   if (!svc) {
     return (
